@@ -51,7 +51,7 @@ max_per_plan = 20
 capture_timeout_seconds = 120
 
 [llm]
-endpoint = "http://<rig-ip>:11434/v1"
+endpoint = "http://youtendpoint:8080/v1"
 structured_output = "auto"
 
 [output]
