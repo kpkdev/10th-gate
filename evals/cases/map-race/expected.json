@@ -1,0 +1,1 @@
+{"findings":[{"location":"main.go:12","severity":"major","claim_contains":"map"}]}

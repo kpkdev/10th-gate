@@ -1,0 +1,32 @@
+# promptfoo adapter for the native reviewer eval runner.
+# Run from the repo root: npx promptfoo eval -c evals/promptfoo/promptfooconfig.yaml
+# The endpoint comes from ./tgate.toml; this has not been executed in the
+# workspace because promptfoo is not installed there.
+description: tgate two-pass reviewer fixtures
+prompts:
+  - "{{case}}"
+providers:
+  - id: exec:./evals/promptfoo/provider.sh
+tests:
+  - vars:
+      case: nil-deref
+    assert:
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const c = r.cases && r.cases[0];
+          if (!c) throw new Error("no case result");
+          if (c.matched < 1) throw new Error("expected finding not matched");
+          if (c.false_positives !== 0) throw new Error("false positives: " + c.false_positives);
+          return true;
+  - vars:
+      case: map-race
+    assert:
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const c = r.cases && r.cases[0];
+          if (!c) throw new Error("no case result");
+          if (c.matched < 1) throw new Error("expected finding not matched");
+          if (c.false_positives !== 0) throw new Error("false positives: " + c.false_positives);
+          return true;

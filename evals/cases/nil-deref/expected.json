@@ -1,0 +1,1 @@
+{"findings":[{"location":"main.go:7","severity":"blocker","claim_contains":"nil"}]}

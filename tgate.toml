@@ -1,0 +1,60 @@
+# The 10th Gate — project config (Product Spec v0.2).
+# Model names are placeholders for the local llama-swap server; edit them to
+# match your deployment.
+
+[project]
+root = "."
+tech_stack = "Go/CLI"
+spec = "docs/PRODUCT-SPEC.md"
+
+[models]
+planner = "gemma12-orchestrator-think"
+builder = "qwen38"
+executor = "qwen36-coder-q5"
+reviewer = "qwen38"
+# No orchestrator model: sequencing is code.
+
+[roles]
+planner_thinking = true
+builder_thinking = true
+executor_thinking = false
+reviewer_thinking = true
+
+[review]
+detection_temp_default = 0.8
+detection_temp_schedule = [0.8, 0.6, 0.4]
+detection_seed = 0
+detection_samples = 1
+review_pending_grace = 0
+fail_on = ["blocker", "major"]
+max_findings = 20
+
+[pipeline]
+mode = "precise"
+reorder_enabled = true
+chunk_size_lines = 300
+max_gate_attempts = 2
+
+[gates]
+compile = ["go", "build", "./..."]
+test = ["go", "test", "./..."]
+
+[[tools.allowed_commands]]
+program = "git"
+args_prefix = ["diff", "status", "log"]
+
+[gotchas]
+enabled = true
+db = ""
+capture_model = ""
+max_per_plan = 20
+capture_timeout_seconds = 120
+
+[llm]
+endpoint = "http://<rig-ip>:11434/v1"
+structured_output = "auto"
+
+[output]
+dir = "./tgate-output"
+clear_on_start = false
+diagnostic = false

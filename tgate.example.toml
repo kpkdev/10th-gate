@@ -1,0 +1,61 @@
+# tgate.toml example per Product Spec v0.2 (the opinion layer).
+
+[project]
+root = "."
+tech_stack = "Android/Kotlin"
+spec = "SPEC.md"
+
+[models]
+planner = "ornith35b-think"
+builder = "qwen38"
+executor = "qwen35b-fast"
+reviewer = "qwen38"
+# No orchestrator model: sequencing is code.
+
+[roles]
+planner_thinking = true
+builder_thinking = true
+executor_thinking = false
+reviewer_thinking = true
+
+[review]
+detection_temp_default = 0.8              # the user's dial: net width, not rigor
+detection_temp_schedule = [0.8, 0.6, 0.4] # strictness ramps with attempts
+detection_seed = 0                        # 0 = random, logged either way
+detection_samples = 1                     # union detection samples before adjudication (1-5)
+review_pending_grace = 0                   # seconds to accept a live override
+fail_on = ["blocker", "major"]             # verdict is derived, never sampled
+max_findings = 20
+
+[pipeline]
+mode = "precise"                           # precise | fast
+reorder_enabled = true
+chunk_size_lines = 300
+max_gate_attempts = 2
+
+[gates]
+compile = ["./gradlew", ":app:assembleDebug"]
+test = ["./gradlew", ":app:testDebugUnitTest"]
+
+[[tools.allowed_commands]]
+program = "git"
+args_prefix = ["diff", "status", "log"]
+
+[gotchas]
+enabled = true
+db = ""                    # default: ~/.tgate/gotchas.db
+capture_model = ""         # default: the reviewer model
+max_per_plan = 20
+capture_timeout_seconds = 120
+
+[llm]
+endpoint = "http://127.0.0.1:8080"
+structured_output = "auto"                  # auto | require | json_schema | json_object | guided_json | line
+api_key_env = ""                            # e.g. DEEPSEEK_API_KEY / MISTRAL_API_KEY
+
+max_tokens = 0                          # 0 = endpoint default; >0 caps a single call
+
+[output]
+dir = "./tgate-output"
+clear_on_start = false
+diagnostic = false

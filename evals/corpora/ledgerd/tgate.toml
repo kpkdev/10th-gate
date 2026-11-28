@@ -1,0 +1,36 @@
+[project]
+root = "."
+spec = "SPEC.md"
+
+[models]
+architect = "qwen38"
+builder = "qwen38"
+executor = "qwen36-coder-q5"
+reviewer = "qwen36-coder-q5"
+
+[review]
+detection_temp_default = 0.4
+detection_seed = 42
+detection_samples = 1
+fail_on = ["blocker", "major"]
+max_findings = 10
+
+[pipeline]
+mode = "precise"
+chunk_size_lines = 300
+max_gate_attempts = 2
+
+[gates]
+compile = ["go", "vet", "./..."]
+test = ["go", "test", "./..."]
+
+[gotchas]
+enabled = false
+
+[llm]
+endpoint = "http://<rig-ip>:11434/v1"
+structured_output = "auto"
+max_tokens = 8192
+
+[output]
+dir = "./tgate-output"

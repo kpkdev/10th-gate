@@ -1,0 +1,14 @@
+# tgate runtime output (ephemeral, never versioned)
+tgate-output/
+# local binary
+/tgate
+# Go test artifacts
+*.test
+*.out
+
+# eval artifacts
+evals/results/
+
+# OS / editor cruft
+.DS_Store
+.idea/
