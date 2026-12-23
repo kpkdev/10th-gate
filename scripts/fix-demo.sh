@@ -42,6 +42,10 @@ exit_criteria = ["go build . succeeds"]
 Create main.go. The scripted reviewer will report one major defect, the fix
 cycle will patch it, and the confirmation pass will close it.
 EOF
+cat >"$PROJ/10th-gate-project.md" <<'EOF'
+tech_stack: Go
+EOF
+
 cat >"$PROJ/tgate.toml" <<EOF
 [project]
 root = "."

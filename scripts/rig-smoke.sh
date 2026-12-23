@@ -71,6 +71,10 @@ Create `main.go` in package main with a small, real function and a matching
 test. Keep it minimal: one exported function and one table-driven test that
 calls it. The gates must pass.
 EOF
+cat >"$PROJ/10th-gate-project.md" <<'EOF'
+tech_stack: Go
+EOF
+
 cat >"$PROJ/tgate.toml" <<EOF
 [project]
 root = "."

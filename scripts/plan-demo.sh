@@ -36,6 +36,11 @@ cat >"$PROJ/SPEC.md" <<'EOF'
 Build a tiny Go program with one exported function and a table-driven test.
 It must compile and pass its tests. Keep the surface minimal.
 EOF
+cat >"$PROJ/10th-gate-project.md" <<'EOF'
+tech_stack: Go
+spec: SPEC.md
+EOF
+
 cat >"$PROJ/tgate.toml" <<EOF
 [project]
 root = "."

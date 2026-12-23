@@ -49,6 +49,10 @@ Create `main.go` with a `main` function that prints several lines. Write it in
 chunks; the write tool rejects oversized payloads.
 EOF
 
+cat >"$PROJ/10th-gate-project.md" <<'EOF'
+tech_stack: Go
+EOF
+
 cat >"$PROJ/tgate.toml" <<EOF
 [project]
 root = "."
