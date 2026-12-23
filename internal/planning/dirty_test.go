@@ -37,18 +37,31 @@ func TestMarkDirtyPropagatesTransitively(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(dirty) != 2 {
+	// The source sprint is marked too, plus its transitive dependents.
+	if len(dirty) != 3 || dirty[0] != "sprint_1" {
 		t.Fatalf("marked: %v", dirty)
 	}
 	status, err := Dirty(outDir, planDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !status["sprint_2"].Dirty || !status["sprint_3"].Dirty {
-		t.Fatalf("status: %+v", status)
+	for _, id := range []string{"sprint_1", "sprint_2", "sprint_3"} {
+		if !status[id].Dirty {
+			t.Fatalf("status: %+v", status)
+		}
 	}
-	// Replanning sprint 2 clears only sprint 2.
-	log, err := state.Open(filepath.Join(outDir, "sprint_2", "events.jsonl"))
+	// An edge added AFTER the mark still propagates through the graph.
+	writeSprint(t, planDir, "sprint_4.md", replaceDep("sprint_3"))
+	status, err = Dirty(outDir, planDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !status["sprint_4"].Dirty || status["sprint_4"].Source != "sprint_1" {
+		t.Fatalf("late-added edge did not propagate: %+v", status["sprint_4"])
+	}
+	// Replanning the source clears only the source; each marked dependent
+	// keeps its own mark until it is replanned too (targeted regeneration).
+	log, err := state.Open(filepath.Join(outDir, "sprint_1", "events.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +72,34 @@ func TestMarkDirtyPropagatesTransitively(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status["sprint_2"].Dirty || !status["sprint_3"].Dirty {
-		t.Fatalf("after replan: %+v", status)
+	if status["sprint_1"].Dirty {
+		t.Fatalf("source should be clean after its replan: %+v", status)
+	}
+	if !status["sprint_2"].Dirty || !status["sprint_4"].Dirty {
+		t.Fatalf("dependents stay dirty until replanned: %+v", status)
+	}
+	// Replanning every marked dependent clears the graph.
+	for _, id := range []string{"sprint_2", "sprint_3"} {
+		l, err := state.Open(filepath.Join(outDir, id, "events.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.Append(state.PlanRendered, 0, "", map[string]any{"trigger": "replan"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, err = Dirty(outDir, planDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"sprint_1", "sprint_2", "sprint_3", "sprint_4"} {
+		if status[id].Dirty {
+			t.Fatalf("after replanning all marked sprints, %s still dirty: %+v", id, status)
+		}
+	}
+	g, err = LoadGraph(planDir)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if txt := FormatStatus(g, status); txt == "" {
 		t.Fatal("empty status")

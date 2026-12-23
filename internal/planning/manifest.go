@@ -68,19 +68,27 @@ func ParseManifest(planFile string) (*Manifest, error) {
 	return m, nil
 }
 
-// ParseManifestText parses a manifest out of already-loaded plan text.
+// planFenceRe matches the manifest fence opening exactly (```tgate:plan on
+// its own line), so ```tgate:planfoo or prose mentions cannot open a block.
+var planFenceRe = regexp.MustCompile("(?m)^\\s*```tgate:plan[ \\t]*\\r?$")
+
+// ParseManifestText parses a manifest out of already-loaded plan text. The
+// block is decoded strictly: an unknown key (e.g. a typo'd depends_on) is an
+// error, not a silently empty dependency list.
 func ParseManifestText(text string) (*Manifest, error) {
-	start := strings.Index(text, "```tgate:plan")
-	if start < 0 {
+	loc := planFenceRe.FindStringIndex(text)
+	if loc == nil {
 		return nil, fmt.Errorf("no fenced tgate:plan manifest block")
 	}
-	rest := text[start+len("```tgate:plan"):]
+	rest := text[loc[1]:]
 	end := strings.Index(rest, "```")
 	if end < 0 {
 		return nil, fmt.Errorf("manifest block not closed")
 	}
 	var m Manifest
-	if err := toml.Unmarshal([]byte(rest[:end]), &m); err != nil {
+	dec := toml.NewDecoder(strings.NewReader(rest[:end]))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("malformed manifest: %w", err)
 	}
 	return &m, nil
@@ -96,11 +104,29 @@ func (m *Manifest) Validate() error {
 		return fmt.Errorf("manifest: exit_criteria must be non-empty (binding field)")
 	}
 	for _, p := range m.AllPaths() {
-		if filepath.IsAbs(p) || strings.HasPrefix(p, "..") {
-			return fmt.Errorf("manifest: path %q must be relative to the project root", p)
+		if _, err := CleanManifestPath(p); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// CleanManifestPath normalizes a manifest path and rejects anything that
+// escapes the project root — before or after cleaning, so "x/../.." is
+// caught, not just "../..". The scope check and preflight both consume
+// cleaned paths only.
+func CleanManifestPath(p string) (string, error) {
+	if strings.TrimSpace(p) == "" {
+		return "", fmt.Errorf("manifest: empty path")
+	}
+	if filepath.IsAbs(p) || strings.HasPrefix(p, "~") || filepath.VolumeName(p) != "" {
+		return "", fmt.Errorf("manifest: path %q must be relative to the project root", p)
+	}
+	c := cleanRel(p)
+	if c == ".." || strings.HasPrefix(c, "../") {
+		return "", fmt.Errorf("manifest: path %q escapes the project root", p)
+	}
+	return c, nil
 }
 
 var phaseFileRe = regexp.MustCompile(`^sprint_([0-9]+)_phase_([0-9]+)\.md$`)
@@ -193,14 +219,24 @@ func Preflight(root string, m *Manifest, completed func(sprint string) bool, spe
 		}
 	}
 	for _, p := range m.Create {
-		if _, err := os.Stat(filepath.Join(root, p)); err == nil {
+		c, err := CleanManifestPath(p)
+		if err != nil {
+			problems = append(problems, err.Error())
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, c)); err == nil {
 			problems = append(problems, "create path already exists: "+p)
 		} else if !os.IsNotExist(err) {
 			problems = append(problems, "create path cannot be checked: "+p)
 		}
 	}
 	for _, p := range m.Modify {
-		if _, err := os.Stat(filepath.Join(root, p)); os.IsNotExist(err) {
+		c, err := CleanManifestPath(p)
+		if err != nil {
+			problems = append(problems, err.Error())
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, c)); os.IsNotExist(err) {
 			problems = append(problems, "modify path does not exist: "+p)
 		}
 	}
@@ -223,7 +259,12 @@ func shortHash(h string) string {
 func CheckPathsExist(root string, paths []string) []string {
 	var missing []string
 	for _, p := range paths {
-		if _, err := os.Stat(filepath.Join(root, p)); os.IsNotExist(err) {
+		c, err := CleanManifestPath(p)
+		if err != nil {
+			missing = append(missing, p) // invalid paths are never "present"
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, c)); os.IsNotExist(err) {
 			missing = append(missing, p)
 		}
 	}
@@ -249,9 +290,9 @@ func inScope(root string, allowed []string, p string) bool {
 	p = cleanRel(p)
 	for _, raw := range allowed {
 		dirHint := strings.HasSuffix(filepath.ToSlash(raw), "/")
-		a := cleanRel(raw)
-		if a == "" {
-			continue
+		a, err := CleanManifestPath(raw)
+		if err != nil || a == "" {
+			continue // an invalid declared path scopes nothing
 		}
 		if p == a {
 			return true

@@ -112,10 +112,6 @@ func Generate(ctx context.Context, cfg *config.Config, chat llm.Streamer, opts P
 	if err != nil {
 		return nil, err
 	}
-	reg, err := roles.Registry(cfg, root, filepath.Join(outDir, "sprint_1"), planDir)
-	if err != nil {
-		return nil, err
-	}
 	renderer := render.New(root)
 	relOut, err := filepath.Rel(root, planDir)
 	if err != nil {
@@ -126,8 +122,22 @@ func Generate(ctx context.Context, cfg *config.Config, chat llm.Streamer, opts P
 	for n := 1; n <= opts.SprintCount; n++ {
 		targetRel := filepath.ToSlash(filepath.Join(relOut, fmt.Sprintf("sprint_%d.md", n)))
 		targetAbs := filepath.Join(root, filepath.FromSlash(targetRel))
-		if _, err := os.Stat(targetAbs); err == nil && !opts.Force {
-			return results, fmt.Errorf("planning: %s already exists (use --force to replace it)", targetRel)
+		// Read the existing manifest before the architect overwrites it, so a
+		// --force regen that changes binding fields can be refused.
+		var oldManifest *Manifest
+		if blob, statErr := os.ReadFile(targetAbs); statErr == nil {
+			if !opts.Force {
+				return results, fmt.Errorf("planning: %s already exists (use --force to replace it)", targetRel)
+			}
+			if m, perr := ParseManifestText(string(blob)); perr == nil {
+				oldManifest = m
+			}
+		}
+		// The architect's sandbox is per-sprint: protected paths and write
+		// roots must point at this sprint's output dir, not sprint_1's.
+		reg, err := roles.Registry(cfg, root, filepath.Join(outDir, fmt.Sprintf("sprint_%d", n)), planDir)
+		if err != nil {
+			return results, err
 		}
 		prior, err := priorPlans(planDir, n)
 		if err != nil {
@@ -179,6 +189,15 @@ func Generate(ctx context.Context, cfg *config.Config, chat llm.Streamer, opts P
 		}
 		if manifest == nil {
 			return results, fmt.Errorf("planning: sprint %d failed validation twice: %s", n, lastProblem)
+		}
+		if oldManifest != nil {
+			if delta := DiffManifests(oldManifest, manifest); delta.BindingChanged() {
+				return results, fmt.Errorf("planning: --force on %s would change binding fields (exit_criteria/depends_on); use `tgate replan -s %d` so the change routes through PLAN_CONTRADICTION and a human", targetRel, n)
+			}
+			// Regenerating an existing sprint dirties its dependents.
+			if _, derr := MarkDirty(outDir, planDir, fmt.Sprintf("sprint_%d", n), "sprint file regenerated (--force)"); derr != nil {
+				return results, fmt.Errorf("planning: mark dirty: %w", derr)
+			}
 		}
 		result := PlannedSprint{
 			Sprint:   n,

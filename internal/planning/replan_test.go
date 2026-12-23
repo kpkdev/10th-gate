@@ -178,3 +178,33 @@ func mustOpen(t *testing.T, path string) *os.File {
 	t.Cleanup(func() { f.Close() })
 	return f
 }
+
+// Replan must resolve the tech stack from 10th-gate-project.md (the loader's
+// source of truth), not from the legacy [project] tech_stack TOML field, and
+// fail loudly when it is absent with gotchas enabled.
+func TestReplanRequiresProjectFileForGotchas(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "tgate-output", "plan")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sprint_1.md"), []byte(replanOriginal), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "SPEC.md"), []byte("spec intent"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// No 10th-gate-project.md written.
+	cfg := &config.Config{
+		Project: config.Project{Root: root, TechStack: "Go", Spec: "SPEC.md"}, // legacy field only
+		Models:  map[string]string{"architect": "fake-planner"},
+		Pipeline: config.Pipeline{ChunkSizeLines: 400},
+		LLM:     config.LLM{Endpoint: "http://127.0.0.1:1"},
+		Output:  config.Output{Dir: "./tgate-output"},
+		Gotchas: config.Gotchas{Enabled: true, DB: filepath.Join(root, "gotchas.db")},
+	}
+	_, err := Replan(context.Background(), cfg, &replanFake{}, ReplanOptions{Sprint: 1})
+	if err == nil || !strings.Contains(err.Error(), config.ProjectFileName) {
+		t.Fatalf("want project-file error, got %v", err)
+	}
+}

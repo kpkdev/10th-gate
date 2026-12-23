@@ -134,3 +134,43 @@ func TestPreflightClassifiesCreateModifyAndSpec(t *testing.T) {
 		t.Fatalf("unexpected problems: %v", ok.Problems)
 	}
 }
+
+func TestManifestRejectsTraversalAfterCleaning(t *testing.T) {
+	// (On Windows, volume names like C:\ are covered by the VolumeName check;
+	// backslashes are not separators on Unix.)
+	for _, p := range []string{"x/../..", "a/../../etc/passwd", "/abs", "~/x"} {
+		m := &Manifest{Paths: []string{p}, ExitCriteria: []string{"x"}}
+		if err := m.Validate(); err == nil {
+			t.Fatalf("path %q passed validation", p)
+		}
+	}
+	if _, err := CleanManifestPath("src/../main.go"); err != nil || true {
+		c, err := CleanManifestPath("src/../main.go")
+		if err != nil || c != "main.go" {
+			t.Fatalf("clean = %q, %v", c, err)
+		}
+	}
+}
+
+func TestParseManifestTextStrict(t *testing.T) {
+	if _, err := ParseManifestText("```tgate:planfoo\npaths=[\"a\"]\n```\n"); err == nil {
+		t.Fatal("tgate:planfoo fence must not parse as a manifest")
+	}
+	_, err := ParseManifestText("```tgate:plan\npaths = [\"a\"]\ndepends_on_typo = []\n```\n")
+	if err == nil {
+		t.Fatal("unknown manifest key must be rejected (DisallowUnknownFields)")
+	}
+	m, err := ParseManifestText("prose\n\n```tgate:plan\npaths = [\"a\"]\nexit_criteria = [\"x\"]\n```\n")
+	if err != nil || m.Paths[0] != "a" {
+		t.Fatalf("m = %+v err = %v", m, err)
+	}
+}
+
+func TestScopeViolationsIgnoresInvalidAllowedPaths(t *testing.T) {
+	root := t.TempDir()
+	// "x/../.." in the allowed list must scope nothing, not the parent dir.
+	v := ScopeViolations(root, []string{"x/../.."}, []string{".."})
+	if len(v) != 1 {
+		t.Fatalf("violations = %v, want [\"..\"]", v)
+	}
+}

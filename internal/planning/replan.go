@@ -112,6 +112,12 @@ func Replan(ctx context.Context, cfg *config.Config, chat llm.Streamer, opts Rep
 	proposalRel := filepath.ToSlash(filepath.Join(relOrRoot(root, planDir), fmt.Sprintf("sprint_%d.replan.md", opts.Sprint)))
 	proposalAbs := filepath.Join(root, filepath.FromSlash(proposalRel))
 
+	// The stack comes from the project file (cfg.TechStack), not the legacy
+	// [project] tech_stack TOML field, which the loader never populates.
+	techStack, err := cfg.TechStack()
+	if err != nil {
+		return nil, err
+	}
 	var lessons []gotchas.Gotcha
 	if cfg.Gotchas.Enabled {
 		dbPath, err := cfg.GotchasDBPath()
@@ -123,7 +129,7 @@ func Replan(ctx context.Context, cfg *config.Config, chat llm.Streamer, opts Rep
 			return nil, err
 		}
 		defer db.Close()
-		lessons, err = db.Search(ctx, cfg.Project.TechStack, string(original)+"\n"+string(specBlob), cfg.Gotchas.MaxPerPlan)
+		lessons, err = db.Search(ctx, techStack, string(original)+"\n"+string(specBlob), cfg.Gotchas.MaxPerPlan)
 		if err != nil {
 			return nil, err
 		}

@@ -88,16 +88,24 @@ func (g *Graph) Downstream(from string) []string {
 	return out
 }
 
-// MarkDirty appends a mark_dirty event to every downstream sprint's log and
-// returns their IDs. The trigger is preserved so the status view can explain
-// why a sprint is dirty.
+// MarkDirty appends a mark_dirty event to the source sprint's log and to
+// every downstream sprint's log, and returns their IDs. The trigger is
+// preserved so the status view can explain why a sprint is dirty.
 func MarkDirty(outDir, planDir, from, reason string) ([]string, error) {
 	g, err := LoadGraph(planDir)
 	if err != nil {
 		return nil, err
 	}
 	downstream := g.Downstream(from)
+	seen := map[string]bool{from: true}
+	targets := []string{from}
 	for _, id := range downstream {
+		if !seen[id] {
+			seen[id] = true
+			targets = append(targets, id)
+		}
+	}
+	for _, id := range targets {
 		sprintDir := filepath.Join(outDir, id)
 		if err := os.MkdirAll(sprintDir, 0o755); err != nil {
 			return nil, err
@@ -113,7 +121,7 @@ func MarkDirty(outDir, planDir, from, reason string) ([]string, error) {
 			return nil, err
 		}
 	}
-	return downstream, nil
+	return targets, nil
 }
 
 // DirtyStatus is one sprint's derived dirtiness.
@@ -167,6 +175,20 @@ func Dirty(outDir, planDir string) (map[string]DirtyStatus, error) {
 		}
 		if st.Dirty {
 			out[id] = st
+		}
+	}
+	// Drift is a graph: a dirty sprint dirties its transitive dependents,
+	// even ones whose own log has no mark_dirty (e.g. edges added later).
+	// g.Sprints is sorted, so one pass propagates the full closure.
+	for _, id := range g.Sprints {
+		st, ok := out[id]
+		if !ok || !st.Dirty {
+			continue
+		}
+		for _, dep := range g.Downstream(id) {
+			if cur, exists := out[dep]; !exists || !cur.Dirty {
+				out[dep] = DirtyStatus{Dirty: true, Source: id, Reason: "upstream " + id + " dirty: " + st.Reason}
+			}
 		}
 	}
 	return out, nil
