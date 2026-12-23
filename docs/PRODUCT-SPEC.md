@@ -44,7 +44,7 @@ gotchas.db (global, stack-scoped)
 ```
 ~/.tgate/
   gotchas.db                     # global gotchas, stack-scoped, survives --fresh
-  history.db                     # global sprint history
+  history.db                     # global sprint history (internal/history, `tgate history`)
   config.toml                    # global defaults
 
 10th-gate-project.md             # project-scoped stack/gates, version controlled

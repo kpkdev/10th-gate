@@ -125,7 +125,8 @@ Each row is a real signal in the event log or the eval runner — not a vibe.
 | Turns per role | `events.jsonl`, `tgate log` | Reasoning loops, tool thrash, or a model that writes correctly on the first try. |
 | Tokens & wall time per role | `tgate report` | Which seat dominates cost. Usually the executor; sometimes the reviewer's thinking budget. |
 | Intervention type | `tgate explain`, `tgate log` | `GATE_FAIL_EXHAUSTED`, `LOOP_DETECTED`, `WRONG_DIRECTION`, `PLAN_CONTRADICTION`, `SCOPE_CREEP`, `OUTPUT_MALFORMED`, `ENVIRONMENT_FAILURE`, `HUMAN_OVERRIDE`. The *kind* of stop localizes the weak seat. |
-| Reproducibility | `events.jsonl` + seed + temperature | Can you re-run the comparison and get the same answer? |
+| Reproducibility | `events.jsonl` + seed + temperature | Can you re-run the comparison and get the same answer? Note: if an endpoint rejects `seed`, the retry that drops it is logged as `dropped_options` on `llm_end`. |
+| Cross-run history | `tgate history [--json]` | Every sprint run lands in `~/.tgate/history.db` (outcome, fix cycles, wall split, seat assignments) when `[history] enabled` — export rows from there instead of hand-copying. |
 
 Because seats are enforced by tool registries rather than asked nicely in a
 prompt, a model swap changes *only* the model. That is what makes the comparison
@@ -606,9 +607,13 @@ what did. Disagreements are harness bugs — report them, don't paper over them.
 
 ### Lab 8 — keep a lab notebook
 
-Nothing here is credible without a record. One row per run, in a file you keep.
-The two rows below are **illustrative placeholders** — fill them with your own
-numbers, not these:
+Nothing here is credible without a record. Every sprint run is
+automatically appended to the global history DB — `tgate history --json` is
+your machine-readable run log (outcome, fix cycles, gate failures, wall-time
+split, verdicts, seat assignments, per-phase metrics); export rows from there
+into your notebook instead of hand-copying. On top of that, one row per
+experiment, in a file you keep. The two rows below are **illustrative
+placeholders** — fill them with your own numbers, not these:
 
 ```markdown
 | date | seat | model | temp | seed | spec/commit | result | gates | fix cycles | turns | tokens | wall | notes |
@@ -716,6 +721,13 @@ post-execution scope check, so a source write outside it is `SCOPE_CREEP`.
 paths do not already exist, `modify` paths do, dependencies report completed in
 the event log, and the spec hash still matches `plan_rendered`.
 
+The manifest block is parsed strictly: the fence must be exactly
+```` ```tgate:plan ```` on its own line, unknown keys are rejected (a typo'd
+`depends_on` is an error, not "no dependencies"), and paths are cleaned before
+validation, so `x/../..` is invalid. `plan --force` on an existing sprint file
+refuses binding-field changes (they route to `tgate replan` →
+`PLAN_CONTRADICTION` instead).
+
 ## What is physically enforced
 
 The invariants are in [`AGENTS.md`](AGENTS.md). The ones that make the
@@ -724,11 +736,22 @@ measurements above meaningful:
 - **No shell.** `run_command` takes `{program, args}`, matched against the gate
   commands plus `[tools.allowed_commands]`, executed with a locked cwd,
   sanitized env and a timeout. Pipes, redirection and substitution are not
-  parsed, so they cannot happen.
+  parsed, so they cannot happen. Config validation rejects shell interpreters
+  (`sh`, `bash`, …) as gate or allowlisted programs and rejects wholesale
+  (prefix-less) allowlist entries, at load *and* run time; a rule with no
+  argument constraint matches nothing.
 - **Relative paths only.** Absolute paths, `..` escapes and symlink escapes are
-  rejected at the sandbox boundary.
-- **Chunk size.** The write tool rejects payloads over
-  `pipeline.chunk_size_lines`; the prompt merely explains the rejection.
+  rejected at the sandbox boundary. `tgate.toml`, `10th-gate-project.md`,
+  `.git` and the sprint output tree are protected: no role may write them.
+- **Chunk size.** The `write` tool rejects payloads over
+  `pipeline.chunk_size_lines`, and `edit` applies the same cap to its
+  replacement payload (files over 1 MiB are refused, not read into memory);
+  the prompt merely explains the rejection.
+- **Scope check is a diff.** Changed source paths are the executor's
+  *successful* write/edit calls unioned with the work tree's `git status`
+  (when the project is a git repo), so a file written by an allowlisted build
+  command is still caught. A refused write changes nothing and is not
+  reported. Outside the union of manifest paths → `SCOPE_CREEP`.
 - **Single writer, single judge.** Only the Executor has source write access.
   Builder B writes fix plans into artifacts. Only the Reviewer produces
   findings, and only Go derives the verdict from `fail_on`. Minors never block.
@@ -755,18 +778,22 @@ internal/roles/      model/thinking/temperature profiles + permission matrix
 internal/planning/   manifests, architect, replan, dirty graph, reorder, L0 preflight
 internal/gates/      configured subprocess gates; exit code is truth
 internal/gotchas/    sqlite stack-scoped memory: dedup, search, capture
+internal/history/    sqlite global sprint history (~/.tgate/history.db)
 internal/pipeline/   the state machine, review passes, fix cycle, metrics
 internal/state/      append-only JSONL, tolerant scan, replay/derive
 internal/capabilities/ doctor probes and capability cache
 internal/tui/        read-only Bubble Tea status view
 evals/               fixture cases, corpora, mock provider, promptfoo adapter
 demo/fakemodel/      scripted SSE endpoint for tests and demos
-scripts/             demo.sh, fix-demo.sh, plan-demo.sh, rig-smoke.sh
+scripts/             demo.sh, fix-demo.sh, plan-demo.sh, rig-smoke.sh,
+                     release.sh (cross-compile dist/), install.sh (curl | sh)
 ```
 
 ## Project status
 
-Pre-1.0. Implemented and tested locally with **go1.27.4 darwin/arm64**:
+Pre-1.0, released as **v0.0.1** (see [CHANGELOG.md](CHANGELOG.md); install with
+`scripts/install.sh` or from the GitHub release archives). Implemented and
+tested locally with **go1.27.4 darwin/arm64**:
 
 - **Stage 0 (v0.0)** — build/vet/`go mod tidy` clean; `log` and `review-temp`
   complete. Executor residency tuning was dropped by owner decision.
@@ -827,6 +854,12 @@ done.
   project. Enough to find problems; not enough to certify a model. Extend it
   before trusting a seat assignment outside your own experiments.
 - A multi-sprint real-model run has not been executed end to end yet.
+- The scope check's filesystem half uses `git status`, so in a non-git
+  project only tool-record writes are seen, and git-ignored paths (e.g.
+  `build/`) are invisible to it. Build-tool side effects inside ignored
+  directories are the accepted boundary (Decision 5's threat model: build
+  tools, nothing else).
+- `edit` refuses files over 1 MiB; use chunked `write` for big rewrites.
 - `--fresh` is not implemented; the log is append-only by design.
 - Gotcha capture is best-effort: a summarizer outage is logged on the
   intervention (`gotcha_error`) but never hides the failure itself.

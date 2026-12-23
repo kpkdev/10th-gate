@@ -53,21 +53,29 @@ architect, executor, or reviewer seat.
 
 ## 2. Install and build
 
-Build from the repository:
+Releases are distributed as platform archives (darwin/linux/windows,
+amd64/arm64). One-line install — downloads the tarball, verifies its sha256
+against the release `checksums.txt`, installs to `/usr/local/bin` or
+`~/.local/bin`:
 
 ```bash
-cd <home>/Downloads/tgate
+curl -fsSL https://raw.githubusercontent.com/kpkdev/10th-gate/main/scripts/install.sh | sh
+tgate version
+```
+
+Or download a `tgate_<version>_<os>_<arch>.tar.gz` from the GitHub releases
+page yourself and verify it (`sha256sum -c checksums.txt`).
+
+Or build from source (pure Go, no CGO, no runtime needed):
+
+```bash
+git clone https://github.com/kpkdev/10th-gate.git && cd 10th-gate
 go build -trimpath -ldflags='-s -w' -o /tmp/tgate-bin .
-/tmp/tgate-bin version
+/tmp/tgate-bin version        # tgate 0.0.1 (…)
+/tmp/tgate-bin version --json # {"version":…, "commit":…, "go":…}
 ```
 
-A release build will eventually be distributed as platform archives. Check:
-
-```bash
-/tmp/tgate-bin version --json
-```
-
-The binary is self-contained and does not require a runtime.
+`scripts/release.sh` reproduces the release archives from a checkout.
 
 ---
 
@@ -250,21 +258,29 @@ What to look at:
 - **phases** — current phase and state
 - **gates** — compile/test result and duration
 - **defects** — reviewer findings; `enter` opens detail
+- **verifications** — confirmation passes per finding ID (resolved / unresolved / regressed + new findings)
 - **intervention** — only appears when the run stops
+- **verdict history** — every derived verdict with its blocking finding IDs
 - **event stream** — role handoffs and compact events
 - **gate animation** — plays when a live gate passes
 
 Useful keys:
 
 ```text
+[ ]      previous/next sprint tab
 tab      switch focus
 d        focus defects
-j / k    move
+v        focus verifications
+G        dirty sprint graph
+j / k    move or scroll
 enter    plan or finding detail
 i        steer the active role
 x        request pause
-h        compact/verbose stream
-?        help
+t        review temperature (while a review is pending)
+y/n/u    intervention: retry / abort / accept
+f        follow stream   h compact/verbose   e elapsed time
+p / n    previous/next phase   < / > stream top/tail
+?        help   q quit
 ```
 
 If the executor goes in the wrong direction, press `i` and send a short
@@ -524,9 +540,11 @@ Every command supports `-h, --help`.
 | `tgate explain` | Latest failure and next action |
 | `tgate log` | Human-readable event log |
 | `tgate review-temp` | Override the next review temperature |
+| `tgate steer` | Guidance injected into the active role's next turn |
 | `tgate decide` | Answer an intervention |
 | `tgate intervene` | Record a wrong-direction/override |
 | `tgate eval-review` | Score the reviewer against fixtures |
+| `tgate history` | Global sprint history from `~/.tgate/history.db` |
 | `tgate version` | Print version |
 | `tgate completion` | Shell completion |
 | `tgate help` | Help for any command |
