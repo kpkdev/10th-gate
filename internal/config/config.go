@@ -298,23 +298,26 @@ func (c *Config) ResolveAPIKeyFor(role string) (string, error) {
 	return c.ResolveAPIKey()
 }
 
+// roleAliases lists the config keys that name one seat. planner and plan are
+// legacy spellings of architect (roles.Planner == roles.Architect); keeping
+// them in one group is what lets a legacy [models] planner entry reach the
+// architect seat instead of being silently dead.
+func roleAliases(role string) []string {
+	switch role {
+	case "architect", "plan", "planner":
+		return []string{"architect", "plan", "planner"}
+	case "builder", "builder_a", "builder_b":
+		return []string{"builder", "builder_a", "builder_b"}
+	default:
+		return []string{role}
+	}
+}
+
 func (c *Config) modelOverride(m map[string]string, role string) string {
 	if len(m) == 0 {
 		return ""
 	}
-	keys := []string{role}
-	switch role {
-	case "architect":
-		keys = append(keys, "plan")
-	case "plan":
-		keys = append(keys, "architect")
-	case "planner":
-		keys = append(keys, "builder")
-	case "builder":
-		keys = append(keys, "planner")
-	case "builder_a", "builder_b":
-		keys = append(keys, "builder")
-	}
+	keys := roleAliases(role)
 	if model := c.ModelFor(role); model != "" {
 		keys = append(keys, model)
 	}
@@ -450,26 +453,16 @@ func (c *Config) CaptureModel() string {
 	return c.ModelFor("reviewer")
 }
 
-// ModelFor resolves a role model, accepting the product spec.s single
-// [models] builder as the default for Builder A and Builder B.
+// ModelFor resolves a role model across the seat's alias keys (architect,
+// plan, planner are one seat). A minimal config that sets only [models]
+// builder still runs the architect seat on it, as the last resort.
 func (c *Config) ModelFor(role string) string {
-	// Deprecated roles are aliases, not independent assignments.
-	if role == "planner" {
-		return c.ModelFor("builder")
-	}
-	if role == "plan" {
-		return c.ModelFor("architect")
-	}
-	if m := c.Models[role]; m != "" {
-		return m
-	}
-	switch role {
-	case "architect":
-		if m := c.Models["plan"]; m != "" {
+	for _, k := range roleAliases(role) {
+		if m := c.Models[k]; m != "" {
 			return m
 		}
-		return c.Models["builder"]
-	case "builder_a", "builder_b":
+	}
+	if role == "architect" || role == "plan" || role == "planner" {
 		return c.Models["builder"]
 	}
 	return ""

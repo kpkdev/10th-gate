@@ -623,9 +623,9 @@ func validProviderRole(role string) bool {
 
 func roleModel(o initOptions, role string) string {
 	switch role {
-	case "architect", "plan":
+	case "architect", "plan", "planner":
 		return o.Architect
-	case "planner", "builder", "builder_a", "builder_b":
+	case "builder", "builder_a", "builder_b":
 		return o.Builder
 	case "executor":
 		return o.Executor
@@ -637,9 +637,9 @@ func roleModel(o initOptions, role string) string {
 
 func setRoleModel(o *initOptions, role, model string) {
 	switch role {
-	case "architect", "plan":
+	case "architect", "plan", "planner":
 		o.Architect = model
-	case "planner", "builder", "builder_a", "builder_b":
+	case "builder", "builder_a", "builder_b":
 		o.Builder = model
 	case "executor":
 		o.Executor = model
@@ -650,9 +650,7 @@ func setRoleModel(o *initOptions, role, model string) {
 
 func normalizeProviderRole(role string) string {
 	switch role {
-	case "planner":
-		return "builder"
-	case "plan":
+	case "planner", "plan":
 		return "architect"
 	case "builder_a", "builder_b":
 		return "builder"

@@ -76,41 +76,52 @@ func LoadForProjectWithProfile(root, profile string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := Load(path)
-	if err != nil {
+	// The legacy root tgate.toml is used only when no global config exists.
+	// A global config that exists but is malformed is an error, never
+	// silently swapped for a legacy file.
+	if _, statErr := os.Stat(path); statErr != nil {
+		if !os.IsNotExist(statErr) {
+			return nil, statErr
+		}
 		legacy := filepath.Join(root, "tgate.toml")
-		if _, statErr := os.Stat(legacy); statErr == nil {
-			cfg, err = Load(legacy)
-			if err != nil {
-				return nil, err
+		cfg, err := Load(legacy)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil, fmt.Errorf("tgate: no global config at %s and no legacy %s; run `tgate init`", path, legacy)
 			}
-			cfg.Project.Root = root
-			if meta, metaErr := ReadProjectMeta(root); metaErr == nil {
-				cfg.ApplyProjectMeta(meta)
-				selected := profile
-				if selected == "" {
-					selected = meta.Profile
-				}
-				if err := cfg.ApplyProfile(selected); err != nil {
-					return nil, err
-				}
-			}
-			return cfg, nil
-		}
-		return nil, fmt.Errorf("tgate: no global config at %s; run `tgate init`", path)
-	}
-	cfg.Project.Root = root
-	if meta, metaErr := ReadProjectMeta(root); metaErr == nil {
-		cfg.ApplyProjectMeta(meta)
-		selected := profile
-		if selected == "" {
-			selected = meta.Profile
-		}
-		if err := cfg.ApplyProfile(selected); err != nil {
 			return nil, err
 		}
+		cfg.Project.Root = root
+		if err := cfg.applyProjectMeta(root, profile); err != nil {
+			return nil, err
+		}
+		return cfg, nil
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Project.Root = root
+	if err := cfg.applyProjectMeta(root, profile); err != nil {
+		return nil, err
 	}
 	return cfg, nil
+}
+
+// applyProjectMeta overlays the project file. A project file that exists but
+// cannot be read or parsed is a hard error: silently running on the global
+// gates/spec would be a silent enforcement change.
+func (c *Config) applyProjectMeta(root, profile string) error {
+	meta, err := ReadProjectMeta(root)
+	if err != nil {
+		return err
+	}
+	c.ApplyProjectMeta(meta)
+	selected := profile
+	if selected == "" {
+		selected = meta.Profile
+	}
+	return c.ApplyProfile(selected)
 }
 
 // ApplyProjectMeta overlays project-scoped values on the global config.
@@ -126,11 +137,21 @@ func (c *Config) ApplyProjectMeta(meta ProjectMeta) {
 	}
 }
 
-// ParseProjectMeta reads tech_stack/spec lines and an optional fenced TOML
-// gates block.
-func ParseProjectMeta(text string) ProjectMeta {
+// tomlFenceRe matches a fenced-block opening line exactly (```toml on its own
+// line), so prose mentioning ```tomlfoo cannot open a block.
+var tomlFenceRe = regexp.MustCompile("(?m)^\\s*```toml[ \\t]*\\r?$")
+
+// anyFenceRe matches whole fenced blocks so metadata line regexes never match
+// inside them (a `spec:` line inside a code sample is not metadata).
+var anyFenceRe = regexp.MustCompile("(?s)```.*?```")
+
+// ParseProjectMeta reads tech_stack/spec/profile lines and an optional fenced
+// TOML gates block. The block must parse strictly (unknown keys rejected): a
+// typo like `complie = [...]` is an error, not a silently empty gate set.
+func ParseProjectMeta(text string) (ProjectMeta, error) {
 	var meta ProjectMeta
-	for _, line := range strings.Split(text, "\n") {
+	scrubbed := anyFenceRe.ReplaceAllString(text, "``````")
+	for _, line := range strings.Split(scrubbed, "\n") {
 		if m := techStackLineRE.FindStringSubmatch(line); m != nil {
 			meta.TechStack = strings.Trim(strings.TrimSpace(m[1]), "`\"'")
 		}
@@ -141,20 +162,27 @@ func ParseProjectMeta(text string) ProjectMeta {
 			meta.Profile = strings.Trim(strings.TrimSpace(m[1]), "`\"'")
 		}
 	}
-	if i := strings.Index(text, "```toml"); i >= 0 {
-		rest := text[i+len("```toml"):]
-		if j := strings.Index(rest, "```"); j >= 0 {
-			var wrapper struct {
-				Gates Gates `toml:"gates"`
-			}
-			_ = toml.Unmarshal([]byte(rest[:j]), &wrapper)
-			meta.Gates = wrapper.Gates
+	if loc := tomlFenceRe.FindStringIndex(text); loc != nil {
+		rest := text[loc[1]:]
+		j := strings.Index(rest, "```")
+		if j < 0 {
+			return ProjectMeta{}, fmt.Errorf("config: %s: unterminated ```toml block", ProjectFileName)
 		}
+		var wrapper struct {
+			Gates Gates `toml:"gates"`
+		}
+		dec := toml.NewDecoder(strings.NewReader(rest[:j]))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&wrapper); err != nil {
+			return ProjectMeta{}, fmt.Errorf("config: %s gates block: %w", ProjectFileName, err)
+		}
+		meta.Gates = wrapper.Gates
 	}
-	return meta
+	return meta, nil
 }
 
-// ReadProjectMeta reads project-scoped metadata.
+// ReadProjectMeta reads project-scoped metadata. A missing file is not an
+// error (empty meta); a present-but-broken file is.
 func ReadProjectMeta(root string) (ProjectMeta, error) {
 	blob, err := os.ReadFile(filepath.Join(root, ProjectFileName))
 	if err != nil {
@@ -163,7 +191,7 @@ func ReadProjectMeta(root string) (ProjectMeta, error) {
 		}
 		return ProjectMeta{}, err
 	}
-	return ParseProjectMeta(string(blob)), nil
+	return ParseProjectMeta(string(blob))
 }
 
 // WriteProjectMeta writes the canonical project metadata file.
@@ -239,4 +267,7 @@ func tomlArray(values []string) string {
 
 // ParseTechStack is the narrow compatibility helper for callers that only
 // need the stack line.
-func ParseTechStack(text string) string { return ParseProjectMeta(text).TechStack }
+func ParseTechStack(text string) string {
+	meta, _ := ParseProjectMeta(text)
+	return meta.TechStack
+}

@@ -279,17 +279,33 @@ dir = "./tgate-output"
 }
 
 func TestPlannerAliases(t *testing.T) {
+	// planner and plan are legacy spellings of the architect seat
+	// (roles.Planner == roles.Architect); a legacy [models] planner entry
+	// must reach the architect, not be silently dead or land on builder.
 	cfg := &Config{Models: map[string]string{"planner": "legacy", "builder": "builder-model"}}
-	if got := cfg.ModelFor("planner"); got != "builder-model" {
+	if got := cfg.ModelFor("architect"); got != "legacy" {
+		t.Fatalf("architect from planner key = %q", got)
+	}
+	if got := cfg.ModelFor("planner"); got != "legacy" {
 		t.Fatalf("planner alias = %q", got)
 	}
-	cfg.Models = map[string]string{"planner": "legacy"}
-	if got := cfg.ModelFor("planner"); got != "" {
-		t.Fatalf("planner should alias builder only, got %q", got)
+	if got := cfg.ModelFor("builder"); got != "builder-model" {
+		t.Fatalf("builder = %q", got)
 	}
 	cfg.Models = map[string]string{"plan": "arch"}
 	if got := cfg.ModelFor("architect"); got != "arch" {
 		t.Fatalf("architect alias = %q", got)
+	}
+	// Builder-only minimal config still runs the architect seat as fallback.
+	cfg.Models = map[string]string{"builder": "only-b"}
+	if got := cfg.ModelFor("architect"); got != "only-b" {
+		t.Fatalf("architect fallback = %q", got)
+	}
+	// Endpoint overrides follow the same alias groups.
+	cfg.Models = map[string]string{"planner": "legacy"}
+	cfg.ModelEndpoints = map[string]string{"planner": "http://architect/v1"}
+	if got := cfg.EndpointFor("architect"); got != "http://architect/v1" {
+		t.Fatalf("architect endpoint via planner key = %q", got)
 	}
 }
 
@@ -331,5 +347,91 @@ func TestProjectProfileRoundTrip(t *testing.T) {
 	got, err := ReadProjectMeta(root)
 	if err != nil || got.Profile != "frontier" {
 		t.Fatalf("meta = %+v err=%v", got, err)
+	}
+}
+
+// writeGlobalConfig writes a global config under a temp HOME and returns the root.
+func writeGlobalConfig(t *testing.T, body string) (root string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	dir := filepath.Join(home, ".config", "10th-gate")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if body != "" {
+		if err := os.WriteFile(filepath.Join(dir, "tgate.toml"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return t.TempDir()
+}
+
+const validGlobalConfig = `[project]
+root = "."
+[models]
+architect = "a"
+builder = "b"
+executor = "e"
+reviewer = "r"
+[gates]
+compile = ["go", "build", "./..."]
+test = ["go", "test", "./..."]
+[llm]
+endpoint = "http://local/v1"
+[output]
+dir = "./tgate-output"
+`
+
+func TestMalformedGlobalConfigIsNotSilentlyReplaced(t *testing.T) {
+	root := writeGlobalConfig(t, "[project\nthis is not toml")
+	// A legacy root tgate.toml must NOT be silently used when the global
+	// config exists but is malformed.
+	if err := os.WriteFile(filepath.Join(root, "tgate.toml"), []byte(validGlobalConfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadForProject(root)
+	if err == nil {
+		t.Fatal("expected malformed global config to be an error, not a legacy fallback")
+	}
+}
+
+func TestMissingGlobalAndLegacyIsReadableError(t *testing.T) {
+	root := writeGlobalConfig(t, "")
+	_, err := LoadForProject(root)
+	if err == nil {
+		t.Fatal("expected an error when neither global nor legacy config exists")
+	}
+}
+
+func TestBrokenProjectFileIsHardError(t *testing.T) {
+	root := writeGlobalConfig(t, validGlobalConfig)
+	// Project file exists but its gates block has a typo'd key: hard error,
+	// never a silent fallback to the global gates.
+	broken := "tech_stack: Go\n\n```toml\n[gates]\ncomplie = [\"go\", \"build\"]\ntest = [\"go\", \"test\"]\n```\n"
+	if err := os.WriteFile(filepath.Join(root, ProjectFileName), []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadForProject(root); err == nil {
+		t.Fatal("expected typo'd gates key in project file to be an error")
+	}
+}
+
+func TestProjectMetaFenceStrictness(t *testing.T) {
+	// ```tomlfoo must not open a gates block; a spec: line inside a fence is
+	// not metadata.
+	meta, err := ParseProjectMeta("tech_stack: Go\n\n```tomlfoo\n[gates]\ncompile = [\"x\"]\n```\n\n```\nspec: NOT-A-SPEC.md\n```\nspec: SPEC.md\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(meta.Gates.Compile) != 0 {
+		t.Fatalf("tomlfoo fence leaked gates: %+v", meta.Gates)
+	}
+	if meta.Spec != "SPEC.md" {
+		t.Fatalf("spec = %q, want SPEC.md (fence content must not match)", meta.Spec)
+	}
+	if _, err := ParseProjectMeta("```toml\n[gates]\ncompile = [\"x\"]\n"); err == nil {
+		t.Fatal("expected unterminated toml fence to be an error")
 	}
 }
