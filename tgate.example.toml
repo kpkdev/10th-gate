@@ -55,7 +55,7 @@ db = ""                    # default: ~/.tgate/history.db (global sprint history
 [llm]
 endpoint = "http://127.0.0.1:8080"
 structured_output = "auto"                  # auto | require | json_schema | json_object | guided_json | line
-api_key_env = ""                            # e.g. DEEPSEEK_API_KEY / MISTRAL_API_KEY
+api_key_env = ""                            # e.g. DEEPSEEK_API_KEY / MISTRAL_API_KEY; a literal api_key is refused
 
 max_tokens = 0                          # 0 = endpoint default; >0 caps a single call
 

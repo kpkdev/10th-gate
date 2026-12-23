@@ -849,7 +849,11 @@ done.
 - Reviewer schema output falls back `json_schema` → `json_object` → line
   protocol depending on the endpoint; see [`docs/PROVIDERS.md`](docs/PROVIDERS.md).
 - Hosted providers need `[llm] api_key_env` (or a per-role override) **and**
-  must support tool calls.
+  must support tool calls. A literal `api_key` in the config is refused at
+  load and at run time — keys come from the environment only.
+- The event log records full tool I/O: file contents the models read and
+  command output. Treat `tgate-output/` as sensitive — keep it in
+  `.gitignore` and never commit `events.jsonl`.
 - The eval corpus is small: two synthetic fixtures (real-project fixtures were
   removed in the v0.0.1 privacy scrub). Enough to find problems; not enough to
   certify a model. Extend it before trusting a seat assignment outside your own

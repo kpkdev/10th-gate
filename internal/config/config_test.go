@@ -466,3 +466,36 @@ func TestValidateRejectsShellAndWholesaleAllowlist(t *testing.T) {
 		t.Fatalf("prefixed allowlist should pass: %v", err)
 	}
 }
+
+func TestLiteralAPIKeyRefused(t *testing.T) {
+	base := func() *Config {
+		c := &Config{}
+		c.Project.Root = "."
+		c.Gates = Gates{Compile: []string{"go", "build"}, Test: []string{"go", "test"}}
+		c.LLM.Endpoint = "http://local/v1"
+		c.applyDefaults()
+		return c
+	}
+	c := base()
+	c.LLM.APIKey = "sk-literal"
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "api_key") {
+		t.Fatalf("validate should refuse literal api_key: %v", err)
+	}
+	if err := c.ValidateForRun(); err == nil || !strings.Contains(err.Error(), "api_key") {
+		t.Fatalf("ValidateForRun should refuse literal api_key: %v", err)
+	}
+	if _, err := c.ResolveAPIKey(); err == nil || !strings.Contains(err.Error(), "api_key") {
+		t.Fatalf("ResolveAPIKey should refuse literal api_key: %v", err)
+	}
+	// env-based keys are the supported path
+	c = base()
+	t.Setenv("TGATE_TEST_KEY", "sk-from-env")
+	c.LLM.APIKeyEnv = "TGATE_TEST_KEY"
+	if err := c.validate(); err != nil {
+		t.Fatalf("api_key_env config should validate: %v", err)
+	}
+	k, err := c.ResolveAPIKey()
+	if err != nil || k != "sk-from-env" {
+		t.Fatalf("ResolveAPIKey = %q, %v", k, err)
+	}
+}

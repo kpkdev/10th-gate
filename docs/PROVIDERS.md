@@ -15,8 +15,9 @@ max_tokens = 8192
 ```
 
 `api_key_env` is read at process start and sent as
-`Authorization: Bearer <key>`. A literal `api_key` is accepted but
-discouraged. For a local no-auth server, omit both.
+`Authorization: Bearer <key>`. A literal `api_key` in the config is refused
+at load and at run time, so keys never land in a versioned file. For a local
+no-auth server, omit both.
 
 ## Structured output modes
 

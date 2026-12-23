@@ -1054,7 +1054,9 @@ The event log is append-only:
 tgate-output/sprint_N/events.jsonl
 ```
 
-Every transition is logged before it proceeds.
+Every transition is logged before it proceeds. The log records full tool I/O
+(file contents the models read, command output), so treat `tgate-output/` as
+sensitive: keep it in `.gitignore` and never commit `events.jsonl`.
 
 ---
 
@@ -1174,7 +1176,7 @@ test = ["go", "test", "./..."]
 [llm]
 endpoint = "http://<rig-ip>:11434/v1"
 structured_output = "auto"
-api_key_env = ""
+api_key_env = ""                             # literal api_key is refused; use an env var name
 max_tokens = 8192
 
 [output]
@@ -1199,8 +1201,10 @@ diagnostic = false
 - Commands run with an allowlist and no shell.
 - Write paths are enforced by the manifest.
 - The TUI is read-only except sidecars.
-- API keys are read from environment variables.
-- The event log can contain source snippets/evidence; treat it as sensitive.
+- API keys are read from environment variables; a literal `api_key` in the
+  config is refused at load and at run time.
+- The event log can contain source snippets/evidence; treat it as sensitive
+  and never commit it (keep `tgate-output/` gitignored).
 - There is no retention/redaction policy yet.
 - There is no team identity or signed approval yet.
 - The event log is append-only; do not truncate it.

@@ -99,7 +99,7 @@ type LLM struct {
 	StructuredOutput string `toml:"structured_output"`
 	MaxTokens        int    `toml:"max_tokens"`
 	APIKeyEnv        string `toml:"api_key_env"`
-	APIKey           string `toml:"api_key"` // discouraged; prefer api_key_env
+	APIKey           string `toml:"api_key"` // refused when set; use api_key_env so keys never land in version control
 }
 
 // Profile is a named role assignment. It overlays the base [models] block;
@@ -212,6 +212,17 @@ func isShellProgram(program string) bool {
 	return shellPrograms[p]
 }
 
+// validateCredentials refuses a literal bearer key in the config file: a key
+// written into tgate.toml lands in version control. Keys come from the
+// environment only, via api_key_env. Called from validate (load time) and
+// ValidateForRun (run time).
+func (c *Config) validateCredentials() error {
+	if c.LLM.APIKey != "" {
+		return fmt.Errorf("tgate: llm.api_key literal is refused; set llm.api_key_env to the name of an environment variable holding the key")
+	}
+	return nil
+}
+
 // validateCommandPolicy enforces the no-shell law and allowlist hygiene on
 // gates and tools.allowed_commands. Called from validate (load time) and
 // ValidateForRun (run time).
@@ -262,6 +273,9 @@ func (c *Config) validate() error {
 		return fmt.Errorf("tgate: gates.compile and gates.test must be configured (exit code is the truth)")
 	}
 	if err := c.validateCommandPolicy(); err != nil {
+		return err
+	}
+	if err := c.validateCredentials(); err != nil {
 		return err
 	}
 	if c.LLM.Endpoint == "" {
@@ -391,6 +405,9 @@ func (c *Config) modelOverride(m map[string]string, role string) string {
 // ResolveAPIKey reads the bearer token from the configured environment
 // variable, falling back to the (discouraged) literal key.
 func (c *Config) ResolveAPIKey() (string, error) {
+	if c.LLM.APIKey != "" {
+		return "", fmt.Errorf("tgate: llm.api_key literal is refused; set llm.api_key_env to the name of an environment variable holding the key")
+	}
 	if c.LLM.APIKeyEnv != "" {
 		v := os.Getenv(c.LLM.APIKeyEnv)
 		if v == "" {
@@ -463,9 +480,13 @@ func (c *Config) ProfileNames() []string {
 }
 
 func (c *Config) ValidateForRun() error {
-	// Run-time enforcement of the no-shell / allowlist law even for configs
-	// built programmatically (defaults stay a Load-time concern).
+	// Run-time enforcement of the no-shell / allowlist law and the
+	// no-literal-key rule even for configs built programmatically
+	// (defaults stay a Load-time concern).
 	if err := c.validateCommandPolicy(); err != nil {
+		return err
+	}
+	if err := c.validateCredentials(); err != nil {
 		return err
 	}
 	if c.LLM.MaxTokens < 0 {

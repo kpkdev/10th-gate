@@ -4,6 +4,14 @@ All notable changes to `tgate` are recorded here, newest first.
 Versions follow the product spec's roadmap (v0.0 slice → v0.1 loop closes →
 v0.2 product); the release number is independent of the spec version.
 
+## Unreleased
+
+- Config: a literal `llm.api_key` is now refused at load, at run time
+  (`ValidateForRun`) and at key resolution; use `api_key_env` so keys never
+  land in version control.
+- Docs: README/MANUAL now state that `events.jsonl` records full tool I/O —
+  treat `tgate-output/` as sensitive, keep it gitignored, never commit it.
+
 ## 0.0.1
 
 First distributable build. Release notes: [`docs/RELEASE-v0.0.1.md`](docs/RELEASE-v0.0.1.md).
