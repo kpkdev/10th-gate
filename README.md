@@ -138,8 +138,15 @@ OpenAI-compatible endpoint that supports streaming and tool calls. Pure Go
 (no CGO), so it cross-compiles cleanly.
 
 Prebuilt binaries for the current release (`v0.0.1`: darwin/linux/windows,
-amd64/arm64) are attached to the GitHub release; verify against
-`checksums.txt`:
+amd64/arm64) are attached to the GitHub release. One-line install (downloads
+the tarball, verifies its sha256 against `checksums.txt`, installs to
+`/usr/local/bin` or `~/.local/bin`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kpkdev/10th-gate/main/scripts/install.sh | sh
+```
+
+Or manually, verifying against `checksums.txt`:
 
 ```bash
 OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m)

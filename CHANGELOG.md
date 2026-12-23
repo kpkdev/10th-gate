@@ -27,3 +27,4 @@ First distributable build. Everything below is in this release.
 
 ### Verification
 - `go build ./... && go vet ./... && go test ./...` green (15 packages, ~170 tests) on go1.27.4; `gofmt` clean; cross-compiles to darwin/linux/windows (amd64+arm64) via `scripts/release.sh`.
+- Distribution: `scripts/install.sh` (curl | sh) downloads the release tarball, verifies its sha256 against `checksums.txt`, and installs the binary.
