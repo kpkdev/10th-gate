@@ -28,6 +28,7 @@ type Config struct {
 	Gates          Gates              `toml:"gates"`
 	Tools          Tools              `toml:"tools"`
 	Gotchas        Gotchas            `toml:"gotchas"`
+	History        History            `toml:"history"`
 	LLM            LLM                `toml:"llm"`
 	Output         Output             `toml:"output"`
 }
@@ -48,6 +49,14 @@ type Gotchas struct {
 	CaptureModel          string `toml:"capture_model"`
 	MaxPerPlan            int    `toml:"max_per_plan"`
 	CaptureTimeoutSeconds int    `toml:"capture_timeout_seconds"`
+}
+
+// History configures the global sprint-history store. Disabled in the zero
+// value so tests and offline runs never write to ~/.tgate unprompted; the
+// init wizard writes enabled = true.
+type History struct {
+	Enabled bool   `toml:"enabled"`
+	DB      string `toml:"db"`
 }
 
 type Review struct {
@@ -497,6 +506,25 @@ func (c *Config) GotchasDBPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, ".tgate", "gotchas.db"), nil
+}
+
+// HistoryDBPath resolves the global sprint-history database. The default is
+// ~/.tgate/history.db per the product spec's file layout.
+func (c *Config) HistoryDBPath() (string, error) {
+	if c.History.DB != "" {
+		return c.History.DB, nil
+	}
+	return DefaultHistoryDBPath()
+}
+
+// DefaultHistoryDBPath is the ~/.tgate/history.db default, usable by
+// read-side commands when no config loads.
+func DefaultHistoryDBPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".tgate", "history.db"), nil
 }
 
 // CaptureModel resolves the small summarizer model; the reviewer is the

@@ -15,6 +15,7 @@ import (
 	"tgate/internal/config"
 	"tgate/internal/findings"
 	"tgate/internal/gotchas"
+	"tgate/internal/history"
 	"tgate/internal/llm"
 	"tgate/internal/state"
 )
@@ -1601,5 +1602,137 @@ func TestResumeAtNextPhaseClosesPhase(t *testing.T) {
 	events := readEvents(t, root)
 	if !hasEvent(events, state.PhaseEnd) || !hasEvent(events, state.SprintEnd) {
 		t.Fatal("phase_end/sprint_end not appended after NEXT_PHASE resume")
+	}
+}
+
+// With [history] enabled, a completed sprint writes one row to the global
+// history DB (best-effort, but recorded), and an exhausted budget records a
+// failed outcome.
+func TestHistoryRecordedOnSprintEnd(t *testing.T) {
+	requireTrue(t)
+	root := t.TempDir()
+	writePhase(t, root)
+	cfg := testConfig(root)
+	dbPath := filepath.Join(root, "history.db")
+	cfg.History = config.History{Enabled: true, DB: dbPath}
+
+	f := &fakePipeline{}
+	execCall := 0
+	f.exec = func(req llm.Request) (*llm.Response, error) {
+		execCall++
+		if execCall == 1 {
+			return toolResponse("write", map[string]any{
+				"path": "main.go", "mode": "write", "content": "package main\n\nfunc main() {}\n",
+			}), nil
+		}
+		return textResponse("done"), nil
+	}
+	f.detect = func(req llm.Request) (*llm.Response, error) {
+		return jsonResponse(map[string]any{"areas_reviewed": []string{"lifecycle"}, "findings": []any{}}), nil
+	}
+	p, err := NewWithChat(cfg, f, Options{Sprint: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	db, err := history.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	entries, err := db.List(context.Background(), 10)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("history entries: %v %v", entries, err)
+	}
+	e := entries[0]
+	if !e.Passed || e.Outcome != "passed" || e.Sprint != 1 || e.Phases != 1 || e.Events == 0 {
+		t.Fatalf("entry: %+v", e)
+	}
+	resolvedRoot, _ := filepath.EvalSymlinks(root)
+	if e.TechStack != "Go" || e.ProjectRoot != resolvedRoot || e.Models["executor"] != "fake-exec" {
+		t.Fatalf("entry context: %+v", e)
+	}
+	if len(e.Verdicts) != 1 || e.Verdicts[0] != "PASSED" || len(e.PhaseMetrics) != 1 {
+		t.Fatalf("verdicts/metrics: %+v", e)
+	}
+}
+
+func TestHistoryRecordedOnTerminalIntervention(t *testing.T) {
+	if _, err := exec.LookPath("ls"); err != nil {
+		t.Skip("needs ls")
+	}
+	root := t.TempDir()
+	writePhase(t, root)
+	cfg := testConfig(root)
+	cfg.Gates = config.Gates{Compile: []string{"ls", "/definitely/not/here-tgate"}, Test: []string{"true"}}
+	cfg.Pipeline.MaxGateAttempts = 0
+	dbPath := filepath.Join(root, "history.db")
+	cfg.History = config.History{Enabled: true, DB: dbPath}
+
+	f := &fakePipeline{}
+	execCall := 0
+	f.exec = func(req llm.Request) (*llm.Response, error) {
+		execCall++
+		if execCall == 1 {
+			return toolResponse("write", map[string]any{
+				"path": "main.go", "mode": "write", "content": "package main\n\nfunc main() {}\n",
+			}), nil
+		}
+		return textResponse("done"), nil
+	}
+	p, err := NewWithChat(cfg, f, Options{Sprint: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = p.Run(context.Background())
+	var iv *Intervention
+	if !errors.As(err, &iv) || iv.Type != GateFailExhausted {
+		t.Fatalf("want GATE_FAIL_EXHAUSTED, got %v", err)
+	}
+	db, err := history.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	entries, err := db.List(context.Background(), 10)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("history entries: %v %v", entries, err)
+	}
+	if entries[0].Passed || entries[0].Outcome != GateFailExhausted || entries[0].GateFailures == 0 {
+		t.Fatalf("entry: %+v", entries[0])
+	}
+}
+
+// Disabled history writes nothing.
+func TestHistoryDisabledByDefault(t *testing.T) {
+	requireTrue(t)
+	root := t.TempDir()
+	writePhase(t, root)
+	cfg := testConfig(root) // History.Enabled is false in the zero value
+	f := &fakePipeline{}
+	execCall := 0
+	f.exec = func(req llm.Request) (*llm.Response, error) {
+		execCall++
+		if execCall == 1 {
+			return toolResponse("write", map[string]any{
+				"path": "main.go", "mode": "write", "content": "package main\n\nfunc main() {}\n",
+			}), nil
+		}
+		return textResponse("done"), nil
+	}
+	f.detect = func(req llm.Request) (*llm.Response, error) {
+		return jsonResponse(map[string]any{"areas_reviewed": []string{"lifecycle"}, "findings": []any{}}), nil
+	}
+	p, err := NewWithChat(cfg, f, Options{Sprint: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "history.db")); !os.IsNotExist(err) {
+		t.Fatalf("history.db written despite disabled config: %v", err)
 	}
 }

@@ -50,6 +50,10 @@ capture_model = ""
 max_per_plan = 20
 capture_timeout_seconds = 120
 
+[history]
+enabled = true
+db = ""
+
 [llm]
 endpoint = "http://youtendpoint:8080/v1"
 structured_output = "auto"

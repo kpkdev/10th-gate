@@ -653,6 +653,7 @@ its numbers say nothing about performance outside the four seats it defines.
 | `tgate run -s N [--phase P] [--review-temp X] [--fast] [--json] [--profile P]` | Run the sprint/phase through the gated pipeline |
 | `tgate resume -s N` / `tgate pause -s N` | Clear a pause and continue / pause at the next checkpoint |
 | `tgate report -s N [--json]` | Per-role time/tokens, gates, fix cycles, interventions |
+| `tgate history [--limit N] [--json] [--project]` | Global sprint history from `~/.tgate/history.db`: outcomes, fix cycles, wall split, seat assignments |
 | `tgate explain -s N` | Latest gate/verdict/intervention and the next action |
 | `tgate log -s N [--limit K]` | Human view of the event log and derived state |
 | `tgate status [--plain] [--json] [--snapshot]` | Read-only Bubble Tea view of a running sprint |
@@ -752,6 +753,10 @@ Pre-1.0. Implemented and tested locally with **go1.27.4 darwin/arm64**:
   `modernc.org/sqlite` with normalized dedup and keyword retrieval; L0
   preflight; `tgate init` project detection; self-hosted sprint that added
   `tgate version`.
+- **History** — `~/.tgate/history.db` records every sprint run (outcome, fix
+  cycles, gate failures, reviews, degenerate-empty count, wall-time split,
+  verdicts, seat assignments, per-phase metrics) when `[history] enabled`;
+  read it with `tgate history [--json] [--project]`.
 - **Stage 3 (v0.2)** — Builder A phase plans and `plan_gap`, dirty graph and
   `tgate status`, `tgate replan` with binding-change gating, fast mode, the full
   intervention taxonomy with `decision.json`, the read-only TUI, and phase

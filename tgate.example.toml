@@ -48,6 +48,10 @@ capture_model = ""         # default: the reviewer model
 max_per_plan = 20
 capture_timeout_seconds = 120
 
+[history]
+enabled = true
+db = ""                    # default: ~/.tgate/history.db (global sprint history, read by `tgate history`)
+
 [llm]
 endpoint = "http://127.0.0.1:8080"
 structured_output = "auto"                  # auto | require | json_schema | json_object | guided_json | line

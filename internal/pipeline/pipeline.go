@@ -306,6 +306,12 @@ func (p *Pipeline) Run(ctx context.Context) error {
 			d.Attempts = 0
 		}
 		if err := p.runPhase(ctx, ph, d); err != nil {
+			var iv *Intervention
+			if errors.As(err, &iv) {
+				// A terminal intervention is a recorded outcome too: "failed
+				// cleanly" is a pass per the acceptance criteria.
+				p.recordHistory(ctx, false, iv.Type)
+			}
 			return err
 		}
 		d.PhaseDone = true
@@ -322,6 +328,7 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	p.recordHistory(ctx, true, "passed")
 	return nil
 }
 

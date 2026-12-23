@@ -31,6 +31,7 @@ func NewRootCmd() *cobra.Command {
 		newDoctorCmd(),
 		newReportCmd(),
 		newExplainCmd(),
+		newHistoryCmd(),
 		newPauseCmd(),
 		newResumeCmd(),
 		newReviewTempCmd(),

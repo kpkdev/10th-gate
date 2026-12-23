@@ -530,6 +530,7 @@ func renderConfig(o initOptions) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("[gotchas]\nenabled = true\ndb = \"\"\ncapture_model = \"\"\nmax_per_plan = 20\ncapture_timeout_seconds = 120\n\n")
+	b.WriteString("[history]\nenabled = true\ndb = \"\"\n\n")
 	fmt.Fprintf(&b, "[llm]\nendpoint = %s\nstructured_output = \"auto\"\napi_key_env = \"\"\nmax_tokens = 0\n\n", tomlQuote(o.Endpoint))
 	b.WriteString("[output]\ndir = \"./tgate-output\"\nclear_on_start = false\ndiagnostic = false\n")
 	return b.String()
