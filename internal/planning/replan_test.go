@@ -196,12 +196,12 @@ func TestReplanRequiresProjectFileForGotchas(t *testing.T) {
 	}
 	// No 10th-gate-project.md written.
 	cfg := &config.Config{
-		Project: config.Project{Root: root, TechStack: "Go", Spec: "SPEC.md"}, // legacy field only
-		Models:  map[string]string{"architect": "fake-planner"},
+		Project:  config.Project{Root: root, TechStack: "Go", Spec: "SPEC.md"}, // legacy field only
+		Models:   map[string]string{"architect": "fake-planner"},
 		Pipeline: config.Pipeline{ChunkSizeLines: 400},
-		LLM:     config.LLM{Endpoint: "http://127.0.0.1:1"},
-		Output:  config.Output{Dir: "./tgate-output"},
-		Gotchas: config.Gotchas{Enabled: true, DB: filepath.Join(root, "gotchas.db")},
+		LLM:      config.LLM{Endpoint: "http://127.0.0.1:1"},
+		Output:   config.Output{Dir: "./tgate-output"},
+		Gotchas:  config.Gotchas{Enabled: true, DB: filepath.Join(root, "gotchas.db")},
 	}
 	_, err := Replan(context.Background(), cfg, &replanFake{}, ReplanOptions{Sprint: 1})
 	if err == nil || !strings.Contains(err.Error(), config.ProjectFileName) {

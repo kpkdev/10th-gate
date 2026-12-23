@@ -58,8 +58,8 @@ func Run(ctx context.Context, name, dir string, argv []string, timeout time.Dura
 // and the last 64 KiB, so a runaway build log cannot exhaust memory while
 // error diagnosis still gets the tail.
 type cappedBuffer struct {
-	head []byte
-	tail []byte
+	head  []byte
+	tail  []byte
 	total int
 }
 
