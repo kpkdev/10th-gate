@@ -6,7 +6,8 @@ v0.2 product); the release number is independent of the spec version.
 
 ## 0.0.1
 
-First distributable build. Everything below is in this release.
+First distributable build. Release notes: [`docs/RELEASE-v0.0.1.md`](docs/RELEASE-v0.0.1.md).
+Everything below is in this release.
 
 ### Harness core
 - Gated sprint pipeline: `spec → plan → phase → executor → gates → two-pass review → derived verdict → fix cycle`, driven by a Go state machine; every transition appended to the per-sprint `events.jsonl` (fsync, torn-tail refusal) and state derived by replay — `kill -9` mid-chunk resumes cleanly (`tgate resume`).

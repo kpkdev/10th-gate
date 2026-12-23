@@ -883,7 +883,9 @@ Read in this order before changing code:
    and their rationale.
 
 Also useful: [`MANUAL.md`](MANUAL.md) (the full operator manual, with a
-ten-minute quickstart), [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) (llama-swap
+ten-minute quickstart), [`docs/RELEASE-v0.0.1.md`](docs/RELEASE-v0.0.1.md)
+(the v0.0.1 release notes), [`CHANGELOG.md`](CHANGELOG.md),
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) (llama-swap
 and residency notes), [`docs/PROVIDERS.md`](docs/PROVIDERS.md) (endpoint
 compatibility matrix), [`evals/README.md`](evals/README.md) (fixture format).
 
