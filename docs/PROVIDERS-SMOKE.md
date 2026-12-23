@@ -15,7 +15,7 @@ configurable rejections and bearer auth. Command:
 ```bash
 cd /tmp/tgate-provider-smoke
 MOCK_KEY=test-key /tmp/tgate-bin eval-review \
-  --case upload-permanent-4xx \
+  --case nil-deref \
   --cases /path/to/tgate/evals/cases \
   --reviewer mock --max-tokens 4096
 ```
@@ -27,19 +27,22 @@ MOCK_KEY=test-key /tmp/tgate-bin eval-review \
 | C | rejects `json_schema` and `json_object` | fell back to `line`; recall 1/1 |
 | D | rejects `chat_template_kwargs` and `stream_options` | retried without both; recall 1/1 |
 
-Fallback evidence is in the eval event logs (`schema_fallback` events); results
-are under `docs/evidence/providers-smoke/`.
+Fallback evidence is in the eval event logs (`schema_fallback` events); the
+archived results under `docs/evidence/providers-smoke/` were removed in the
+v0.0.1 privacy scrub. Re-run against `nil-deref` to reproduce the mechanics.
 
 ## Local llama.cpp/qwen
 
 `qwen38` on the local rig, after the strict-schema change:
 
 ```
-upload-permanent-4xx  verdict=FAILED detected=6 confirmed=4
+<private-fixture>  verdict=FAILED detected=6 confirmed=4
 expected=1 matched=1 fp=3 recall=1.00 precision=0.25
 ```
 
-This confirms the schema change did not break llama.cpp.
+The fixture was removed from the public repo in the v0.0.1 privacy scrub;
+re-run against `nil-deref` to reproduce. This confirms the schema change did
+not break llama.cpp.
 
 ## Hosted smoke via OpenRouter
 

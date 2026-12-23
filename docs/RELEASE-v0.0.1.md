@@ -74,7 +74,7 @@ go test ./... -run . >/dev/null && echo tests-green
 
 ## Known limits (honest ones)
 
-- The reviewer eval corpus is small (two synthetic fixtures + three from one real project): enough to find problems, not to certify a model.
+- The reviewer eval corpus is small (two synthetic fixtures; fixtures drawn from a real private project were removed in the v0.0.1 privacy scrub): enough to find problems, not to certify a model.
 - No multi-sprint real-model run has been executed end to end yet.
 - The scope check's filesystem half uses `git status`; in non-git projects only tool writes are seen, and git-ignored paths (e.g. `build/`) are invisible.
 - `--fresh` is not implemented — the log is append-only by design.

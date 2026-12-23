@@ -43,7 +43,7 @@ func extractRequirements(planText string) []string {
 		}
 		// Common prose capitals and file names are noise.
 		switch token {
-		case "LoggingModule", "<work-org>", "Kotlin", "Android", "Phase", "Sprint":
+		case "Kotlin", "Android", "Phase", "Sprint":
 			continue
 		}
 		seen[token] = true

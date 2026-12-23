@@ -28,7 +28,7 @@ test = ["go", "test", "./..."]
 enabled = false
 
 [llm]
-endpoint = "http://<rig-ip>:11434/v1"
+endpoint = "http://127.0.0.1:8080"
 structured_output = "auto"
 max_tokens = 8192
 

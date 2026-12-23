@@ -466,9 +466,9 @@ temperature; the sprint default escalates (0.8 → 0.6 → 0.4) as attempts fail
 which is itself worth testing rather than assuming.
 
 **Deliverable:** recall, precision, and false-positive count for each candidate
-reviewer on your own corpus. The repo's current bench is small — five cases,
-two synthetic and three drawn from one real project. Treat it as a template to
-extend, not a leaderboard.
+reviewer on your own corpus. The repo's current bench is small (two synthetic
+cases); three fixtures drawn from a real private project were removed in the
+v0.0.1 privacy scrub. Treat the bench as a template to extend, not a leaderboard.
 
 ### Lab 5 — test the reviewer's scariest failure mode
 
@@ -822,9 +822,9 @@ tested locally with **go1.27.4 darwin/arm64**:
   not a default. Embeddings retrieval v2, the architect adapter, and the
   community registry remain blocked by their evidence gates. No gated feature is
   on by default.
-- **T1.17/T1.18** — one real acceptance sprint on the logging corpus at
-  `<work-commit>`: 6 findings, one fix cycle, scope enforced on an out-of-manifest
-  file, passed after all six resolved (1,069 s, 544 events).
+- **T1.17/T1.18** — one real acceptance sprint on a real Android logging module
+  (private; identity redacted): 6 findings, one fix cycle, scope enforced on an
+  out-of-manifest file, passed after all six resolved (1,069 s, 544 events).
 
 Evidence, including the unflattering parts, lives in
 [`docs/STAGE-1-EVIDENCE.md`](docs/STAGE-1-EVIDENCE.md),
@@ -850,9 +850,10 @@ done.
   protocol depending on the endpoint; see [`docs/PROVIDERS.md`](docs/PROVIDERS.md).
 - Hosted providers need `[llm] api_key_env` (or a per-role override) **and**
   must support tool calls.
-- The eval corpus is small: two synthetic fixtures plus three from one real
-  project. Enough to find problems; not enough to certify a model. Extend it
-  before trusting a seat assignment outside your own experiments.
+- The eval corpus is small: two synthetic fixtures (real-project fixtures were
+  removed in the v0.0.1 privacy scrub). Enough to find problems; not enough to
+  certify a model. Extend it before trusting a seat assignment outside your own
+  experiments.
 - A multi-sprint real-model run has not been executed end to end yet.
 - The scope check's filesystem half uses `git status`, so in a non-git
   project only tool-record writes are seen, and git-ignored paths (e.g.

@@ -143,5 +143,5 @@ Recorded in `docs/T1.19-MULTISPRINT.md`: a real Builder A `plan_gap` marked
 Sprint 2 dirty, `tgate status --plain` showed the edge, `tgate replan -s 2`
 applied an advisory delta and cleared it, and a dependency preflight blocked
 Sprint 2 until Sprint 1 completed. Sprint 1 passed; Sprint 2 ended in a clean
-`GATE_FAIL_EXHAUSTED` after its fix cycle. Evidence under
-`docs/evidence/t1.19-multisprint/`.
+`GATE_FAIL_EXHAUSTED` after its fix cycle. Raw evidence logs were removed in
+the v0.0.1 privacy scrub; see `docs/T1.19-MULTISPRINT.md`.
