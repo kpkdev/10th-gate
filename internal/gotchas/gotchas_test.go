@@ -129,3 +129,29 @@ func TestNormalize(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestNormalizeStripsPunctuation(t *testing.T) {
+	if got := Normalize("Retry on 4xx."); got != "retry on 4xx" {
+		t.Fatalf("Normalize = %q", got)
+	}
+	if Normalize("A: B!") != Normalize("a b") {
+		t.Fatal("punctuation/casing must not change the dedup key")
+	}
+}
+
+func TestMemoryDBVisibleAcrossPool(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if _, _, err := db.Add(ctx, Gotcha{TechStack: "Go", What: "x", Why: "y"}); err != nil {
+		t.Fatal(err)
+	}
+	// A second logical use of the pool must see the row (single pinned conn).
+	got, err := db.Search(ctx, "Go", "x", 10)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("search = %v, %v", got, err)
+	}
+}

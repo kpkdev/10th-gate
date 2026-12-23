@@ -34,24 +34,68 @@ func Run(ctx context.Context, name, dir string, argv []string, timeout time.Dura
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = sanitizedEnv()
-	out, err := cmd.CombinedOutput()
+	buf := &cappedBuffer{}
+	cmd.Stdout = buf
+	cmd.Stderr = buf
+	err := cmd.Run()
 	elapsed := time.Since(start)
-	tail := string(out)
-	if len(tail) > 8192 {
-		tail = "...\n" + tail[len(tail)-8192:]
-	}
+	tail := buf.tailString(8192)
 	r := &Result{Name: name, OutputTail: tail, Duration: elapsed}
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			r.ExitCode = exitErr.ExitCode()
 		} else if runCtx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("gates: %s: timed out after %s", name, timeout)
+			return nil, fmt.Errorf("gates: %s: timed out after %s (output tail: %s)", name, timeout, tail)
 		} else {
 			return nil, fmt.Errorf("gates: %s: %w", name, err)
 		}
 	}
 	r.Passed = r.ExitCode == 0
 	return r, nil
+}
+
+// cappedBuffer keeps combined output bounded in memory: the first 64 KiB
+// and the last 64 KiB, so a runaway build log cannot exhaust memory while
+// error diagnosis still gets the tail.
+type cappedBuffer struct {
+	head []byte
+	tail []byte
+	total int
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	b.total += len(p)
+	if len(b.head) < 64*1024 {
+		take := 64*1024 - len(b.head)
+		if take > len(p) {
+			take = len(p)
+		}
+		b.head = append(b.head, p[:take]...)
+	}
+	if len(p) <= 64*1024 {
+		b.tail = append(b.tail, p...)
+		if len(b.tail) > 64*1024 {
+			b.tail = b.tail[len(b.tail)-64*1024:]
+		}
+	} else {
+		b.tail = append(b.tail[:0], p[len(p)-64*1024:]...)
+	}
+	return len(p), nil
+}
+
+func (b *cappedBuffer) tailString(n int) string {
+	s := b.String()
+	if len(s) > n {
+		s = "...\n" + s[len(s)-n:]
+	}
+	return s
+}
+
+func (b *cappedBuffer) String() string {
+	if b.total <= 128*1024 {
+		return string(b.head)
+	}
+	return string(b.head) + "\n...[truncated " + fmt.Sprint(b.total-128*1024) + " bytes]...\n" + string(b.tail)
 }
 
 // sanitizedEnv keeps the inherited environment minimal but lets build

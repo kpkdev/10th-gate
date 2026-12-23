@@ -502,8 +502,17 @@ func (p *Pipeline) gateResultsText(phase int) string {
 		r := latest[name]
 		if r.passed {
 			// A passing gate contributes status, not a wall of build output. The
-			// reviewer needs evidence for failures; success is a fact.
-			fmt.Fprintf(&b, "### %s: exit=%d passed=true\n", r.name, r.code)
+			// reviewer needs evidence for failures; success is a fact. A short
+			// tail (eval fixtures) is still shown, capped small.
+			tail := r.tail
+			if len(tail) > 512 {
+				tail = tail[:512]
+			}
+			if strings.TrimSpace(tail) != "" {
+				fmt.Fprintf(&b, "### %s: exit=%d passed=true\n%s\n", r.name, r.code, tail)
+			} else {
+				fmt.Fprintf(&b, "### %s: exit=%d passed=true\n", r.name, r.code)
+			}
 			continue
 		}
 		tail := r.tail

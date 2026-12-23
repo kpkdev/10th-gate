@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	_ "modernc.org/sqlite"
 
@@ -53,6 +54,11 @@ func Open(path string) (*DB, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, err
+	}
+	if path == ":memory:" {
+		// Each pooled connection would get a private in-memory database;
+		// pin the pool to one connection so the schema is visible everywhere.
+		db.SetMaxOpenConns(1)
 	}
 	if _, err := db.Exec(`PRAGMA busy_timeout = 5000;`); err != nil {
 		db.Close()
@@ -237,10 +243,23 @@ func Format(list []Gotcha) string {
 	return b.String()
 }
 
-// Normalize is the dedup key: lowercase, punctuation collapsed, whitespace
-// folded. Two lessons phrased with different casing/spacing dedup.
+// Normalize is the dedup key: lowercase, punctuation stripped, whitespace
+// folded. Two lessons phrased with different casing/punctuation/spacing
+// dedup ("Retry on 4xx." == "retry on 4xx").
 func Normalize(s string) string {
-	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
+	s = strings.ToLower(s)
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			space = false
+		} else if !space {
+			b.WriteByte(' ')
+			space = true
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
 
 var tokenRe = regexp.MustCompile(`[a-z0-9_]+`)

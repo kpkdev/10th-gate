@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"tgate/internal/findings"
@@ -81,7 +82,9 @@ func (p *Pipeline) buildFixPlan(ctx context.Context, ph planning.PhasePlan, atte
 		}
 		if err == nil && len(prior.Findings) > 0 {
 			for _, f := range prior.Findings {
-				if !bytes.Contains(text, []byte(f.ID)) {
+				// Word-boundary match: mentioning "F10" must not count as "F1".
+				idRe := regexp.MustCompile(`(^|[^0-9])` + regexp.QuoteMeta(f.ID) + `([^0-9]|$)`)
+				if !idRe.Match(text) {
 					err = fmt.Errorf("fix plan does not mention finding %s", f.ID)
 					break
 				}

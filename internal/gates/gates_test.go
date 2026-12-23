@@ -3,6 +3,7 @@ package gates
 import (
 	"context"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
@@ -34,5 +35,23 @@ func TestRunRejectsEmptyAndMissing(t *testing.T) {
 	}
 	if _, err := Run(context.Background(), "compile", t.TempDir(), []string{"definitely-not-a-real-binary-xyz"}, time.Minute); err == nil {
 		t.Fatal("missing binary must error, not fake a pass")
+	}
+}
+
+func TestCappedBufferBoundsMemory(t *testing.T) {
+	b := &cappedBuffer{}
+	big := make([]byte, 5*1024*1024)
+	for i := range big {
+		big[i] = 'x'
+	}
+	if _, err := b.Write(big); err != nil {
+		t.Fatal(err)
+	}
+	s := b.String()
+	if len(s) > 200*1024 {
+		t.Fatalf("capped output too large: %d", len(s))
+	}
+	if !strings.HasSuffix(s, string(big[len(big)-10:])) {
+		t.Fatal("tail not preserved")
 	}
 }

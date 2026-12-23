@@ -120,7 +120,10 @@ func (t RunCommandTool) Invoke(ctx context.Context, args Args) Result {
 	// Sanitized environment: session vars only, plus the Go/build variables
 	// that keep toolchain caches writable in constrained sessions.
 	cmd.Env = sanitizedEnv()
-	out, err := cmd.CombinedOutput()
+	buf := &cappedBuffer{}
+	cmd.Stdout = buf
+	cmd.Stderr = buf
+	err := cmd.Run()
 	code := 0
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
@@ -129,12 +132,52 @@ func (t RunCommandTool) Invoke(ctx context.Context, args Args) Result {
 			return Result{Err: "run_command: " + err.Error()}
 		}
 	}
-	tail := string(out)
-	if len(tail) > 8192 {
-		tail = "...\n" + tail[len(tail)-8192:]
-	}
+	tail := buf.tailString(8192)
 	ec := code
 	return Result{Out: fmt.Sprintf("exit=%d\n%s", code, tail), ExitCode: &ec}
+}
+
+// cappedBuffer bounds combined output in memory (first+last 64 KiB), so a
+// runaway command cannot exhaust the harness while the tail stays useful.
+type cappedBuffer struct {
+	head  []byte
+	tail  []byte
+	total int
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	b.total += len(p)
+	if len(b.head) < 64*1024 {
+		take := 64*1024 - len(b.head)
+		if take > len(p) {
+			take = len(p)
+		}
+		b.head = append(b.head, p[:take]...)
+	}
+	if len(p) <= 64*1024 {
+		b.tail = append(b.tail, p...)
+		if len(b.tail) > 64*1024 {
+			b.tail = b.tail[len(b.tail)-64*1024:]
+		}
+	} else {
+		b.tail = append(b.tail[:0], p[len(p)-64*1024:]...)
+	}
+	return len(p), nil
+}
+
+func (b *cappedBuffer) tailString(n int) string {
+	s := b.String()
+	if len(s) > n {
+		s = "...\n" + s[len(s)-n:]
+	}
+	return s
+}
+
+func (b *cappedBuffer) String() string {
+	if b.total <= 128*1024 {
+		return string(b.head)
+	}
+	return string(b.head) + "\n...[truncated " + fmt.Sprint(b.total-128*1024) + " bytes]...\n" + string(b.tail)
 }
 
 func sanitizedEnv() []string {
