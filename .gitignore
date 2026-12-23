@@ -2,6 +2,8 @@
 tgate-output/
 # local binary
 /tgate
+# release artifacts
+/dist/
 # Go test artifacts
 *.test
 *.out

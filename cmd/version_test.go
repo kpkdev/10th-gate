@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -28,8 +29,11 @@ func TestVersionCmd(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("root command returned error: %v", err)
 	}
-	if got := buf.String(); got != "tgate dev\n" {
-		t.Errorf("output = %q, want %q", got, "tgate dev\n")
+	if got := buf.String(); got != versionLine()+"\n" {
+		t.Errorf("output = %q, want %q", got, versionLine()+"\n")
+	}
+	if !strings.HasPrefix(buf.String(), "tgate "+Version) {
+		t.Errorf("output should start with the version: %q", buf.String())
 	}
 }
 
@@ -56,8 +60,10 @@ func TestVersionCmdJSON(t *testing.T) {
 		t.Error("version field is empty")
 	}
 
-	want := `{"version":"tgate dev"}` + "\n"
-	if buf.String() != want {
-		t.Errorf("output = %q, want %q", buf.String(), want)
+	if parsed["version"] != Version {
+		t.Errorf("version = %q, want %q", parsed["version"], Version)
+	}
+	if parsed["go"] == "" {
+		t.Error("go field missing from JSON output")
 	}
 }

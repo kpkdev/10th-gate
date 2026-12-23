@@ -1,6 +1,6 @@
 # tgate — The 10th Gate Manual
 
-**Version:** pre-1.0 / release candidate
+**Version:** 0.0.1 (see CHANGELOG.md)
 **Audience:** developers who already know their models, endpoints, and gates.
 
 ---

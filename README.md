@@ -134,7 +134,24 @@ mean something.
 ## Install
 
 Requires Go 1.22+ (`go.mod` says 1.22; tested on go1.27.4 darwin/arm64) and an
-OpenAI-compatible endpoint that supports streaming and tool calls.
+OpenAI-compatible endpoint that supports streaming and tool calls. Pure Go
+(no CGO), so it cross-compiles cleanly.
+
+Prebuilt binaries for the current release (`v0.0.1`: darwin/linux/windows,
+amd64/arm64) are attached to the GitHub release; verify against
+`checksums.txt`:
+
+```bash
+OS=$(uname -s | tr '[:upper:]' '[:lower:]'); ARCH=$(uname -m)
+# darwin/linux/windows, amd64/arm64
+curl -LO "https://github.com/kpkdev/10th-gate/releases/download/v0.0.1/tgate_0.0.1_${OS}_${ARCH}.tar.gz"
+curl -LO "https://github.com/kpkdev/10th-gate/releases/download/v0.0.1/checksums.txt"
+sha256sum -c checksums.txt --ignore-missing
+tar -xzf "tgate_0.0.1_${OS}_${ARCH}.tar.gz"
+./tgate_*/tgate version   # tgate 0.0.1 (<commit>, go1.x)
+```
+
+Or build from source:
 
 ```bash
 git clone https://github.com/kpkdev/10th-gate.git
@@ -142,6 +159,9 @@ cd 10th-gate
 go build -o /tmp/tgate .
 /tmp/tgate version
 ```
+
+To build the release matrix yourself: `./scripts/release.sh` (writes `dist/`
+plus checksums; `dist/` is gitignored).
 
 Verify the checkout before trusting it:
 
