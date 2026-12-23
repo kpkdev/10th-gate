@@ -334,15 +334,10 @@ func runInit(ctx context.Context, cwd string, opts initOptions, in io.Reader, ou
 		opts.AllowedCmds = []string{"git:diff,status,log"}
 	}
 
-	var warnings []string
 	for _, entry := range opts.AllowedCmds {
 		if !strings.Contains(entry, ":") {
-			warnings = append(warnings, fmt.Sprintf(
-				"allowlist %q is wholesale: never allowlist a program without prefixing read-only subcommands (git checkout and hooks write)", entry))
+			return fmt.Errorf("init: allowlist %q is wholesale: never allowlist a program without prefixing read-only subcommands (git checkout and hooks write); the config would be rejected at load", entry)
 		}
-	}
-	for _, warning := range warnings {
-		ui.Warn("%s", warning)
 	}
 
 	body := renderConfig(opts)

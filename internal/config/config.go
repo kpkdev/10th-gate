@@ -189,6 +189,46 @@ func (c *Config) applyDefaults() {
 	}
 }
 
+// shellPrograms are interpreters that would reintroduce a shell by name.
+// Decision 5: no shell anywhere in the process tree, including via config.
+var shellPrograms = map[string]bool{
+	"sh": true, "bash": true, "zsh": true, "ksh": true, "dash": true,
+	"fish": true, "csh": true, "tcsh": true, "cmd": true,
+	"powershell": true, "pwsh": true,
+}
+
+func isShellProgram(program string) bool {
+	p := strings.ToLower(program)
+	p = strings.TrimSuffix(p, ".exe")
+	return shellPrograms[p]
+}
+
+// validateCommandPolicy enforces the no-shell law and allowlist hygiene on
+// gates and tools.allowed_commands. Called from validate (load time) and
+// ValidateForRun (run time).
+func (c *Config) validateCommandPolicy() error {
+	for _, gate := range [][]string{c.Gates.Compile, c.Gates.Test} {
+		if len(gate) == 0 || gate[0] == "" {
+			return fmt.Errorf("tgate: gate commands must start with a program")
+		}
+		if isShellProgram(gate[0]) {
+			return fmt.Errorf("tgate: gate program %q is a shell; no shell anywhere (Decision 5), use the tool's argv directly", gate[0])
+		}
+	}
+	for _, ac := range c.Tools.AllowedCommands {
+		if ac.Program == "" {
+			return fmt.Errorf("tgate: tools.allowed_commands entry with an empty program")
+		}
+		if isShellProgram(ac.Program) {
+			return fmt.Errorf("tgate: allowlisted program %q is a shell; no shell anywhere (Decision 5)", ac.Program)
+		}
+		if len(ac.ArgsPrefix) == 0 {
+			return fmt.Errorf("tgate: allowlist %q is wholesale: prefix read-only subcommands (args_prefix), never allowlist a program bare (Decision 5)", ac.Program)
+		}
+	}
+	return nil
+}
+
 func (c *Config) validate() error {
 	if c.Pipeline.Mode != "precise" && c.Pipeline.Mode != "fast" {
 		return fmt.Errorf("tgate: pipeline.mode must be precise or fast, got %q", c.Pipeline.Mode)
@@ -212,10 +252,8 @@ func (c *Config) validate() error {
 	if len(c.Gates.Compile) == 0 || len(c.Gates.Test) == 0 {
 		return fmt.Errorf("tgate: gates.compile and gates.test must be configured (exit code is the truth)")
 	}
-	for _, gate := range [][]string{c.Gates.Compile, c.Gates.Test} {
-		if len(gate) == 0 || gate[0] == "" {
-			return fmt.Errorf("tgate: gate commands must start with a program")
-		}
+	if err := c.validateCommandPolicy(); err != nil {
+		return err
 	}
 	if c.LLM.Endpoint == "" {
 		return fmt.Errorf("tgate: llm.endpoint must be configured")
@@ -313,11 +351,23 @@ func roleAliases(role string) []string {
 	}
 }
 
+// aliasKeys returns the lookup order for a seat: the exact role key first,
+// then the seat's other alias keys, then the resolved model ID.
+func aliasKeys(role string) []string {
+	keys := []string{role}
+	for _, k := range roleAliases(role) {
+		if k != role {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
 func (c *Config) modelOverride(m map[string]string, role string) string {
 	if len(m) == 0 {
 		return ""
 	}
-	keys := roleAliases(role)
+	keys := aliasKeys(role)
 	if model := c.ModelFor(role); model != "" {
 		keys = append(keys, model)
 	}
@@ -404,6 +454,11 @@ func (c *Config) ProfileNames() []string {
 }
 
 func (c *Config) ValidateForRun() error {
+	// Run-time enforcement of the no-shell / allowlist law even for configs
+	// built programmatically (defaults stay a Load-time concern).
+	if err := c.validateCommandPolicy(); err != nil {
+		return err
+	}
 	if c.LLM.MaxTokens < 0 {
 		return fmt.Errorf("tgate: llm.max_tokens must not be negative")
 	}
@@ -457,7 +512,7 @@ func (c *Config) CaptureModel() string {
 // plan, planner are one seat). A minimal config that sets only [models]
 // builder still runs the architect seat on it, as the last resort.
 func (c *Config) ModelFor(role string) string {
-	for _, k := range roleAliases(role) {
+	for _, k := range aliasKeys(role) {
 		if m := c.Models[k]; m != "" {
 			return m
 		}

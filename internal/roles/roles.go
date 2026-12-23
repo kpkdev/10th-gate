@@ -125,6 +125,8 @@ func buildToolset(cfg *config.Config, name Name, projectRoot, artifacts, planDir
 		// the model that edited tgate.toml on the rig gets a tool error.
 		sandbox.Protected = []string{
 			filepath.Join(sandbox.ProjectRoot, "tgate.toml"),
+			filepath.Join(sandbox.ProjectRoot, config.ProjectFileName),
+			filepath.Join(sandbox.ProjectRoot, ".git"),
 			filepath.Dir(sprintDir),
 		}
 	}
@@ -136,7 +138,7 @@ func buildToolset(cfg *config.Config, name Name, projectRoot, artifacts, planDir
 			Sandbox:  sandbox,
 			MaxLines: cfg.Pipeline.ChunkSizeLines,
 		},
-		"edit": tools.EditTool{Sandbox: sandbox},
+		"edit": tools.EditTool{Sandbox: sandbox, MaxLines: cfg.Pipeline.ChunkSizeLines},
 		"run_command": tools.RunCommandTool{
 			Sandbox:   sandbox,
 			Allowlist: allowlist(cfg),

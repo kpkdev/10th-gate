@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -197,7 +198,11 @@ func (p *Pipeline) gateCommands() []string {
 }
 
 func (p *Pipeline) scopeCheck(ctx context.Context, ph planning.PhasePlan, res *loop.Result, kind string) error {
+	// The scope check is a diff, not a judgment: the executor's successful
+	// write/edit calls, unioned with the work tree's actual git status, so a
+	// change that arrived through an allowlisted build command is still seen.
 	changed := changedSourcePaths(res.ToolCalls, p.root, p.outDir)
+	changed = unionStrings(changed, gitChangedPaths(p.root, p.outDir))
 	violations := planning.ScopeViolations(p.root, ph.Manifest.AllPaths(), changed)
 	data := map[string]any{
 		"stage":      kind,
@@ -224,6 +229,9 @@ func changedSourcePaths(records []loop.ToolRecord, root, outDir string) []string
 		if rec.Tool != "write" && rec.Tool != "edit" {
 			continue
 		}
+		if rec.Err != "" {
+			continue // a refused write changed nothing; don't cry scope creep
+		}
 		path := rec.Path
 		if path == "" {
 			continue
@@ -240,6 +248,84 @@ func changedSourcePaths(records []loop.ToolRecord, root, outDir string) []string
 	}
 	sort.Strings(out)
 	return out
+}
+
+func unionStrings(a, b []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range a {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, s := range b {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// gitChangedPaths returns the work tree's changed paths (staged, unstaged,
+// untracked; renames resolve to the new name) via git status. It returns nil
+// when git is unavailable or root is not a work tree — the tool-record diff
+// above still applies. Harness-side exec of git is not the model tool layer;
+// the no-shell law is about model-invoked processes.
+func gitChangedPaths(root, outDir string) []string {
+	if _, err := exec.LookPath("git"); err != nil {
+		return nil
+	}
+	probe := exec.Command("git", "-C", root, "rev-parse", "--is-inside-work-tree")
+	probe.Env = sanitizedEnvList()
+	if out, err := probe.Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+		return nil
+	}
+	cmd := exec.Command("git", "-C", root, "status", "--porcelain=v1", "--untracked-files=all")
+	cmd.Env = sanitizedEnvList()
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	relOut, _ := filepath.Rel(root, outDir)
+	relOut = filepath.ToSlash(relOut)
+	seen := map[string]bool{}
+	var paths []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if len(line) < 4 {
+			continue
+		}
+		p := line[3:]
+		if i := strings.Index(p, " -> "); i >= 0 {
+			p = p[i+4:] // rename: the new name is what matters
+		}
+		p = filepath.ToSlash(filepath.Clean(p))
+		if p == ".git" || strings.HasPrefix(p, ".git/") {
+			continue
+		}
+		if relOut != "" && !strings.HasPrefix(relOut, "..") &&
+			(p == relOut || strings.HasPrefix(p, relOut+"/")) {
+			continue // sprint artifacts, not source
+		}
+		if !seen[p] {
+			seen[p] = true
+			paths = append(paths, p)
+		}
+	}
+	return paths
+}
+
+func sanitizedEnvList() []string {
+	keep := []string{"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "GIT_CONFIG_NOSYSTEM", "HOME"}
+	var env []string
+	for _, key := range keep {
+		if v, ok := os.LookupEnv(key); ok && v != "" {
+			env = append(env, key+"="+v)
+		}
+	}
+	return env
 }
 
 // runGates executes compile then test. Exit code is the truth; the output is

@@ -435,3 +435,34 @@ func TestProjectMetaFenceStrictness(t *testing.T) {
 		t.Fatal("expected unterminated toml fence to be an error")
 	}
 }
+
+func TestValidateRejectsShellAndWholesaleAllowlist(t *testing.T) {
+	base := func() *Config {
+		c := &Config{}
+		c.Project.Root = "."
+		c.Gates = Gates{Compile: []string{"go", "build"}, Test: []string{"go", "test"}}
+		c.LLM.Endpoint = "http://local/v1"
+		c.applyDefaults()
+		return c
+	}
+	c := base()
+	c.Gates.Compile = []string{"sh", "-c", "exit 1"}
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "shell") {
+		t.Fatalf("shell gate: %v", err)
+	}
+	c = base()
+	c.Tools.AllowedCommands = []AllowedCommand{{Program: "bash"}}
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "shell") {
+		t.Fatalf("shell allowlist: %v", err)
+	}
+	c = base()
+	c.Tools.AllowedCommands = []AllowedCommand{{Program: "git"}}
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "wholesale") {
+		t.Fatalf("wholesale allowlist: %v", err)
+	}
+	c = base()
+	c.Tools.AllowedCommands = []AllowedCommand{{Program: "git", ArgsPrefix: []string{"diff", "status", "log"}}}
+	if err := c.validate(); err != nil {
+		t.Fatalf("prefixed allowlist should pass: %v", err)
+	}
+}

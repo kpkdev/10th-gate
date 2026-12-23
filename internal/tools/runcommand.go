@@ -35,6 +35,13 @@ func (r AllowRule) Matches(program string, args []string) bool {
 	if program != r.Program {
 		return false
 	}
+	if r.ExactArgs == nil && len(r.ArgsPrefix) == 0 {
+		// A rule with no argument constraint would match every argv
+		// (wholesale allowlist). Config validation rejects such rules;
+		// the matcher refuses them too, so the law holds even for a
+		// hand-built registry.
+		return false
+	}
 	if r.ExactArgs != nil {
 		if len(args) != len(r.ExactArgs) {
 			return false

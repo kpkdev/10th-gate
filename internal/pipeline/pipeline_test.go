@@ -1079,13 +1079,14 @@ func TestFastModeSkipsBuilderA(t *testing.T) {
 }
 
 func TestLoopDetectionOnRepeatedGateFailure(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("needs sh for a constant failing gate")
+	if _, err := exec.LookPath("ls"); err != nil {
+		t.Skip("needs ls for a constant failing gate")
 	}
 	root := t.TempDir()
 	writePhase(t, root)
 	cfg := testConfig(root)
-	cfg.Gates = config.Gates{Compile: []string{"sh", "-c", "echo boom; exit 1"}, Test: []string{"true"}}
+	// A constant non-empty failure tail (no shell): ls on a missing path.
+	cfg.Gates = config.Gates{Compile: []string{"ls", "/definitely/not/here-tgate"}, Test: []string{"true"}}
 
 	execCalls := 0
 	builderCalls := 0
@@ -1455,5 +1456,109 @@ func TestModelRouterUsesPerRoleEndpoint(t *testing.T) {
 	exec, ok := router.Clients["executor"].(*llm.Client)
 	if !ok || exec.Endpoint != "http://local/v1" {
 		t.Fatalf("executor client = %#v", router.Clients["executor"])
+	}
+}
+
+func gitInit(t *testing.T, root string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("needs git")
+	}
+	for _, args := range [][]string{
+		{"init", "-q"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"},
+		{"add", "-A"}, {"commit", "-qm", "init"},
+	} {
+		c := exec.Command("git", append([]string{"-C", root}, args...)...)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+}
+
+// A change that arrives on disk without a write/edit tool call (the
+// run_command/build-tool side-effect channel) must still trip the scope
+// check, because the check unions the executor's tool records with the
+// work tree's actual git status.
+func TestScopeCheckCatchesGitSideEffect(t *testing.T) {
+	requireTrue(t)
+	root := t.TempDir()
+	writePhase(t, root)
+	gitInit(t, root)
+	cfg := testConfig(root)
+
+	f := &fakePipeline{}
+	execCall := 0
+	f.exec = func(req llm.Request) (*llm.Response, error) {
+		execCall++
+		if execCall == 1 {
+			// In-manifest write via the tool...
+			resp := toolResponse("write", map[string]any{
+				"path": "main.go", "mode": "write", "content": "package main\n\nfunc main() {}\n",
+			})
+			// ...plus a stray file "written by a build tool" (no tool record).
+			if err := os.WriteFile(filepath.Join(root, "stray.go"), []byte("package main\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return resp, nil
+		}
+		return textResponse("done"), nil
+	}
+	p, err := NewWithChat(cfg, f, Options{Sprint: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = p.Run(context.Background())
+	var iv *Intervention
+	if !errors.As(err, &iv) || iv.Type != ScopeCreep {
+		t.Fatalf("want SCOPE_CREEP for the git-detected stray file, got %v", err)
+	}
+	for _, ev := range readEvents(t, root) {
+		if ev.Type == state.ScopeCheck {
+			if !strings.Contains(string(ev.Data), "stray.go") {
+				t.Fatalf("scope_check event should name stray.go: %s", ev.Data)
+			}
+		}
+	}
+}
+
+// A refused write (sandbox rejection) changed nothing and must not be
+// reported as scope creep.
+func TestScopeCheckIgnoresRefusedWrites(t *testing.T) {
+	requireTrue(t)
+	root := t.TempDir()
+	writePhase(t, root)
+	cfg := testConfig(root)
+
+	f := &fakePipeline{}
+	execCall := 0
+	f.exec = func(req llm.Request) (*llm.Response, error) {
+		execCall++
+		switch execCall {
+		case 1:
+			return toolResponse("write", map[string]any{
+				"path": "../evil.go", "mode": "write", "content": "package main\n",
+			}), nil
+		case 2:
+			return toolResponse("write", map[string]any{
+				"path": "main.go", "mode": "write", "content": "package main\n\nfunc main() {}\n",
+			}), nil
+		default:
+			return textResponse("done"), nil
+		}
+	}
+	f.detect = func(req llm.Request) (*llm.Response, error) {
+		return jsonResponse(map[string]any{"areas_reviewed": []string{"lifecycle"}, "findings": []any{}}), nil
+	}
+	p, err := NewWithChat(cfg, f, Options{Sprint: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Run(context.Background()); err != nil {
+		t.Fatalf("refused write must not stop the sprint: %v", err)
+	}
+	for _, ev := range readEvents(t, root) {
+		if ev.Type == state.ScopeCheck && strings.Contains(string(ev.Data), "evil.go") {
+			t.Fatalf("refused write leaked into scope check: %s", ev.Data)
+		}
 	}
 }

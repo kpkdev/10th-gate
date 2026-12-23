@@ -50,11 +50,33 @@ func TestRunInitNonInteractive(t *testing.T) {
 		Yes:         true,
 		AllowedCmds: []string{"git"},
 	}, strings.NewReader(""), &out)
-	if err != nil {
+	// A wholesale allowlist is rejected at init time (Decision 5 hygiene),
+	// not just warned about and written into a config that then fails to load.
+	if err == nil || !strings.Contains(err.Error(), "wholesale") {
+		t.Fatalf("expected wholesale allowlist error, got err=%v out:\n%s", err, out.String())
+	}
+}
+
+func TestRunInitNonInteractiveOK(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module demo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "wholesale") {
-		t.Fatalf("expected allowlist warning, got:\n%s", out.String())
+	t.Setenv("HOME", t.TempDir())
+
+	var out bytes.Buffer
+	err := runInit(context.Background(), root, initOptions{
+		Endpoint:    "http://127.0.0.1:1/v1",
+		Architect:   "architect",
+		Builder:     "build",
+		Executor:    "exec",
+		Reviewer:    "review",
+		ReviewTemp:  0.8,
+		Yes:         true,
+		AllowedCmds: []string{"git:diff,status,log"},
+	}, strings.NewReader(""), &out)
+	if err != nil {
+		t.Fatal(err)
 	}
 	cfg := loadGlobalInit(t)
 	if err != nil {

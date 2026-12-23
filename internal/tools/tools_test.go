@@ -180,3 +180,39 @@ func TestGlobAndGrepStayInsideRoot(t *testing.T) {
 		t.Fatalf("grep: %+v", res)
 	}
 }
+
+func TestEditToolChunkCap(t *testing.T) {
+	sb, root := newTestSandbox(t)
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	et := EditTool{Sandbox: sb, MaxLines: 3}
+	// Oversized replacement is rejected physically.
+	big := strings.Repeat("// x\n", 10)
+	res := et.Invoke(context.Background(), Args{"path": "main.go", "old": "func main() {}", "new": big})
+	if res.Err == "" || !strings.Contains(res.Err, "chunk limit") {
+		t.Fatalf("expected chunk-limit rejection, got %+v", res)
+	}
+	// A within-cap edit still works.
+	res = et.Invoke(context.Background(), Args{"path": "main.go", "old": "func main() {}", "new": "func main() { /* ok */ }"})
+	if res.Err != "" {
+		t.Fatalf("valid edit failed: %s", res.Err)
+	}
+	// Files over the 1 MiB edit cap are rejected, not read into memory.
+	if err := os.WriteFile(filepath.Join(root, "big.go"), make([]byte, 1<<20+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res = et.Invoke(context.Background(), Args{"path": "big.go", "old": "a", "new": "b"})
+	if res.Err == "" || !strings.Contains(res.Err, "1 MiB") {
+		t.Fatalf("expected 1 MiB cap rejection, got %+v", res)
+	}
+}
+
+func TestEmptyAllowRuleMatchesNothing(t *testing.T) {
+	sb, _ := newTestSandbox(t)
+	rc := RunCommandTool{Sandbox: sb, Allowlist: []AllowRule{{Program: "git"}}}
+	res := rc.Invoke(context.Background(), Args{"program": "git", "args": []any{"status"}})
+	if res.Err == "" {
+		t.Fatal("a rule with neither ExactArgs nor ArgsPrefix must not match any argv")
+	}
+}
