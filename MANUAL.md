@@ -1047,7 +1047,7 @@ The TUI and CLI write small request files; the pipeline consumes them.
 |---|---|---|
 | `turn_control.json` | TUI/`review-temp` | next review temperature |
 | `decision.json` | TUI/`decide` | retry / abort / accept |
-| `steer.json` | TUI `i` | guidance before next model turn |
+| `steer.json` | TUI `i` / `tgate steer` | guidance before next model turn |
 | `pause` | TUI `x` / `pause` | cooperative pause marker |
 
 Steering is consumed by the active role before its next turn. If the sprint is

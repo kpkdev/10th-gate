@@ -642,7 +642,7 @@ func (m *Model) rebuild(events []state.Event) {
 				if len(d.Blocking) > 0 {
 					detail += " · " + strings.Join(d.Blocking, " ")
 				}
-				verdictMap[ev.Phase] = verdictRow{Phase: ev.Phase, Result: d.Result, Detail: detail, Seq: len(m.events)}
+				verdictMap[ev.Phase] = verdictRow{Phase: ev.Phase, Result: d.Result, Detail: detail, Seq: ev.Seq}
 				reviewPending = false
 			}
 		case state.Intervention:
@@ -1424,6 +1424,9 @@ func (m *Model) visibleEvents() []state.Event {
 			out = append(out, ev)
 		case state.Message, state.Verdict, state.GateResult, state.Intervention, state.PhaseStart, state.PhaseEnd, state.SprintStart, state.SprintEnd, state.Stage, state.ReviewPending, state.Steer:
 			out = append(out, ev)
+		case state.ScopeCheck, state.FixPlan, state.Confirmation, state.Metrics, state.GotchaCaptured, state.Decision:
+			// Rare and high-signal: keep them even in compact mode.
+			out = append(out, ev)
 		}
 	}
 	return out
@@ -1521,6 +1524,19 @@ func eventSummary(ev state.Event) string {
 		}
 		return 0
 	}
+	strSlice := func(k string) []string {
+		raw, ok := m[k].([]any)
+		if !ok {
+			return nil
+		}
+		out := make([]string, 0, len(raw))
+		for _, v := range raw {
+			if s, ok := v.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
 	switch ev.Type {
 	case state.Message:
 		return summarizeMessage(str("content"))
@@ -1554,6 +1570,22 @@ func eventSummary(ev state.Event) string {
 		return str("type") + ": " + str("summary")
 	case state.Steer:
 		return "human steer: " + str("message")
+	case state.Decision:
+		return "human decision " + str("decision") + " on " + str("intervention")
+	case state.ScopeCheck:
+		if ok, _ := m["passed"].(bool); ok {
+			return "scope check ok"
+		}
+		return "SCOPE VIOLATION: " + strings.Join(strSlice("violations"), ", ")
+	case state.FixPlan:
+		return fmt.Sprintf("fix plan attempt %d (%d findings)", num("attempt"), len(strSlice("findings")))
+	case state.Confirmation:
+		return "confirmation " + str("verdict")
+	case state.Metrics:
+		return fmt.Sprintf("metrics: fix_cycles=%d reviews=%d degenerate=%d total=%dms",
+			num("fix_cycles"), num("detection_passes"), num("degenerate_empty"), num("total_ms"))
+	case state.GotchaCaptured:
+		return fmt.Sprintf("gotcha #%d captured", num("gotcha_id"))
 	case state.PhaseStart:
 		return fmt.Sprintf("phase %d start", ev.Phase)
 	case state.PhaseEnd:

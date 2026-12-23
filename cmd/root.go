@@ -35,6 +35,7 @@ func NewRootCmd() *cobra.Command {
 		newPauseCmd(),
 		newResumeCmd(),
 		newReviewTempCmd(),
+		newSteerCmd(),
 		newDecideCmd(),
 		newEvalReviewCmd(),
 		newInterveneCmd(),

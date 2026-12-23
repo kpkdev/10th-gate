@@ -310,3 +310,45 @@ func TestGateOpeningAnimation(t *testing.T) {
 		t.Fatal("gate animation did not finish")
 	}
 }
+
+func TestCompactStreamKeepsHighSignalEvents(t *testing.T) {
+	mk := func(typ state.EventType, data string) state.Event {
+		return state.Event{Seq: 1, Type: typ, Data: []byte(data)}
+	}
+	events := []state.Event{
+		mk(state.ToolCall, `{"tool":"write"}`),
+		mk(state.ScopeCheck, `{"passed":false,"violations":["evil.go"]}`),
+		mk(state.Decision, `{"decision":"retry","intervention":"GATE_FAIL_EXHAUSTED"}`),
+		mk(state.GotchaCaptured, `{"gotcha_id":7}`),
+		mk(state.Metrics, `{"fix_cycles":1,"detection_passes":2,"degenerate_empty":0,"total_ms":100}`),
+		mk(state.FixPlan, `{"attempt":1,"findings":["F1"]}`),
+		mk(state.Verdict, `{"result":"PASSED"}`),
+	}
+	m := &Model{events: events, compactStream: true}
+	vis := m.visibleEvents()
+	kept := map[state.EventType]bool{}
+	for _, ev := range vis {
+		kept[ev.Type] = true
+	}
+	for _, want := range []state.EventType{state.ScopeCheck, state.Decision, state.GotchaCaptured, state.Metrics, state.FixPlan, state.Verdict} {
+		if !kept[want] {
+			t.Fatalf("compact stream dropped %s", want)
+		}
+	}
+	if kept[state.ToolCall] {
+		t.Fatal("compact stream should still drop tool_call")
+	}
+	// Renderings.
+	if got := eventSummary(events[1]); !strings.Contains(got, "SCOPE VIOLATION") || !strings.Contains(got, "evil.go") {
+		t.Fatalf("scope row: %q", got)
+	}
+	if got := eventSummary(events[2]); !strings.Contains(got, "retry") {
+		t.Fatalf("decision row: %q", got)
+	}
+	if got := eventSummary(events[3]); !strings.Contains(got, "#7") {
+		t.Fatalf("gotcha row: %q", got)
+	}
+	if got := eventSummary(events[4]); !strings.Contains(got, "fix_cycles=1") {
+		t.Fatalf("metrics row: %q", got)
+	}
+}

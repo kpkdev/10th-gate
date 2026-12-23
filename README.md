@@ -659,6 +659,7 @@ its numbers say nothing about performance outside the four seats it defines.
 | `tgate status [--plain] [--json] [--snapshot]` | Read-only Bubble Tea view of a running sprint |
 | `tgate eval-review --cases DIR [--case NAME] [--reviewer M] [--samples N] [--ensemble N] [--temp X] [--out PATH]` | Score a reviewer against fixtures: recall, precision, degenerate-empty, variance |
 | `tgate review-temp X -s N` | Override detection temperature for the next review pass |
+| `tgate steer -s N "message"` | Human guidance injected into the active role's next turn (steer.json) |
 | `tgate decide -s N --decision retry\|abort\|accept` | Answer an intervention |
 | `tgate intervene -s N --type WRONG_DIRECTION --note ...` | Record a human-spotted direction problem |
 | `tgate replan -s N [--spec PATH]` | Targeted regeneration; binding deltas become a proposal + `PLAN_CONTRADICTION` |
