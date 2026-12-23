@@ -39,6 +39,7 @@ type focusPane int
 const (
 	focusPhases focusPane = iota
 	focusDefects
+	focusVerifications
 	focusIntervention
 	focusStream
 )
@@ -102,6 +103,18 @@ type interventionRow struct {
 	Stage   string
 }
 
+// verificationRow is one confirmation pass (the fix cycle's verification
+// step): per finding ID a resolved/unresolved/regressed status, plus any new
+// findings a patch introduced, and the derived verdict of that pass.
+type verificationRow struct {
+	Phase   int
+	Pass    int
+	Verdict string
+	Lines   []string // "F1 resolved", ...
+	New     int
+	Seq     int
+}
+
 type Model struct {
 	cfg     *config.Config
 	outDir  string
@@ -136,6 +149,8 @@ type Model struct {
 	interventionScroll int
 	verdicts           []verdictRow
 	verdictScroll      int
+	verifications      []verificationRow
+	verifScroll        int
 	gateAnim           *gateAnim
 	gateStates         map[string]string
 
@@ -307,6 +322,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.openGraph()
 	case "d":
 		m.focus = focusDefects
+	case "v":
+		m.focus = focusVerifications
 	case "esc":
 		m.followStream = true
 	case "i":
@@ -507,6 +524,7 @@ func (m *Model) rebuild(events []state.Event) {
 	m.gates = nil
 	m.defects = nil
 	m.verdicts = nil
+	m.verifications = nil
 	m.intervention = nil
 	m.phaseBoundaries = nil
 	phaseIdx := map[int]int{}
@@ -622,14 +640,18 @@ func (m *Model) rebuild(events []state.Event) {
 			}
 		case state.Confirmation:
 			var d struct {
-				Pass findings.Pass `json:"pass"`
+				Pass    findings.Pass `json:"pass"`
+				Verdict string        `json:"verdict"`
 			}
 			if json.Unmarshal(ev.Data, &d) == nil {
 				confirmPass++
+				vrow := verificationRow{Phase: ev.Phase, Pass: confirmPass, Verdict: d.Verdict, New: len(d.Pass.NewFindings), Seq: ev.Seq}
 				for _, c := range d.Pass.Confirmations {
 					confirm[c.FindingID] = string(c.Status)
 					confirmHistory[c.FindingID] = append(confirmHistory[c.FindingID], fmt.Sprintf("pass %d: %s", confirmPass, c.Status))
+					vrow.Lines = append(vrow.Lines, fmt.Sprintf("%s %s", c.FindingID, c.Status))
 				}
+				m.verifications = append(m.verifications, vrow)
 			}
 		case state.Verdict:
 			var d struct {
@@ -947,15 +969,46 @@ func (m *Model) View() string {
 		leftGatesH = 3
 		leftPhasesH = gridH - leftGatesH
 	}
-	rightDefH := gridH * 60 / 100
-	rightVerH := gridH * 25 / 100
-	if rightVerH < 3 {
-		rightVerH = 3
-	}
-	rightIntH := gridH - rightDefH - rightVerH
-	if rightIntH < 3 {
-		rightIntH = 3
-		rightDefH = gridH - rightVerH - rightIntH
+	rightDefH := gridH * 45 / 100
+	rightVerifH := gridH * 25 / 100
+	rightIntH := gridH * 15 / 100
+	rightVerdH := gridH - rightDefH - rightVerifH - rightIntH
+	for rightDefH < 3 || rightVerifH < 3 || rightIntH < 3 || rightVerdH < 3 {
+		// Steal from the largest box until every pane fits its minimum.
+		biggest := rightDefH
+		which := 0
+		if rightVerifH > biggest {
+			biggest, which = rightVerifH, 1
+		}
+		if rightIntH > biggest {
+			biggest, which = rightIntH, 2
+		}
+		if rightVerdH > biggest {
+			biggest, which = rightVerdH, 3
+		}
+		if biggest <= 3 || gridH < 12 {
+			break
+		}
+		switch which {
+		case 0:
+			rightDefH--
+		case 1:
+			rightVerifH--
+		case 2:
+			rightIntH--
+		case 3:
+			rightVerdH--
+		}
+		switch {
+		case rightDefH < 3:
+			rightDefH = 3
+		case rightVerifH < 3:
+			rightVerifH = 3
+		case rightIntH < 3:
+			rightIntH = 3
+		case rightVerdH < 3:
+			rightVerdH = 3
+		}
 	}
 	gatesBody := m.gatesBody(leftW-2, leftGatesH-2)
 	gatesTitle := "gates · current phase"
@@ -969,8 +1022,9 @@ func (m *Model) View() string {
 	)
 	right := lipgloss.JoinVertical(lipgloss.Left,
 		m.box(m.defectTitle(), m.defectsBody(rightW-2, rightDefH-2), rightW, rightDefH, m.focus == focusDefects),
+		m.box("verifications", m.verificationsBody(rightW-2, rightVerifH-2), rightW, rightVerifH, m.focus == focusVerifications),
 		m.box("intervention", m.interventionBody(rightW-2, rightIntH-2), rightW, rightIntH, m.focus == focusIntervention),
-		m.box("verdict history", m.verdictsBody(rightW-2, rightVerH-2), rightW, rightVerH, false),
+		m.box("verdict history", m.verdictsBody(rightW-2, rightVerdH-2), rightW, rightVerdH, false),
 	)
 	grid := lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 	stream := m.box(m.streamTitle(), m.streamBody(w-2, streamH-2), w, streamH, m.focus == focusStream)
@@ -1311,6 +1365,51 @@ func (m *Model) interventionBody(w, h int) string {
 	}
 	lines := strings.Split(body, "\n")
 	start := m.interventionScroll
+	if start > len(lines)-1 {
+		start = max(0, len(lines)-1)
+	}
+	return strings.Join(lines[start:], "\n")
+}
+
+// verifLineCount is the number of rendered lines in the verifications panel
+// (one header line per pass, one line per confirmed finding).
+func (m *Model) verifLineCount() int {
+	n := 0
+	for _, v := range m.verifications {
+		n += 1 + len(v.Lines)
+	}
+	if n == 0 {
+		n = 1
+	}
+	return n
+}
+
+func (m *Model) verificationsBody(w, h int) string {
+	if len(m.verifications) == 0 {
+		return dimStyle.Render("no confirmation passes yet (fix cycles verify here)")
+	}
+	var b strings.Builder
+	for _, v := range m.verifications {
+		verdict := okStyle.Render("PASSED")
+		if v.Verdict != "PASSED" {
+			verdict = badStyle.Render(v.Verdict)
+		}
+		b.WriteString(fmt.Sprintf("phase %d · pass %d → %s", v.Phase, v.Pass, verdict))
+		if v.New > 0 {
+			b.WriteString(warnStyle.Render(fmt.Sprintf(" · +%d new", v.New)))
+		}
+		b.WriteString("\n")
+		for _, line := range v.Lines {
+			parts := strings.SplitN(line, " ", 2)
+			status := ""
+			if len(parts) == 2 {
+				status = parts[1]
+			}
+			b.WriteString("  " + parts[0] + " " + defectStatusStyle(status).Render(status) + "\n")
+		}
+	}
+	lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+	start := m.verifScroll
 	if start > len(lines)-1 {
 		start = max(0, len(lines)-1)
 	}
@@ -1701,7 +1800,7 @@ func (m *Model) nextFocus() focusPane {
 	if m.focus == focusDefects {
 		m.defectPinned = false
 	}
-	next := (m.focus + 1) % 4
+	next := (m.focus + 1) % 5
 	if next == focusIntervention && m.intervention == nil {
 		next = focusStream
 	}
@@ -1736,6 +1835,14 @@ func (m *Model) moveFocused(delta int) {
 		}
 		if m.defectCursor >= len(m.defects) {
 			m.defectCursor = max(0, len(m.defects)-1)
+		}
+	case focusVerifications:
+		m.verifScroll += delta
+		if m.verifScroll < 0 {
+			m.verifScroll = 0
+		}
+		if maxLines := m.verifLineCount(); m.verifScroll > maxLines-1 {
+			m.verifScroll = max(0, maxLines-1)
 		}
 	case focusStream:
 		m.followStream = false
@@ -2003,15 +2110,17 @@ func (m *Model) openHelp() {
 	m.overlay = "help"
 	m.overlayTitle = "help · the TUI renders the event log"
 	m.overlayLines = []string{
-		"[ ] sprint tab   tab focus   d defects   G graph   ? help   q quit",
+		"[ ] sprint tab   tab focus   d defects   v verifications   G graph   ? help   q quit",
 		"phases: j/k move · enter plan",
 		"defects: j/k move · enter details",
+		"verifications: j/k scroll (confirmation passes: F-id resolved/unresolved)",
 		"stream: j/k scroll · f follow · h compact · e time · p/n phase · < > top/tail",
 		"t review temp · y retry · n abort · u accept (intervention only)",
 		"i steer the active role · x request pause",
 		"",
 		"data: phases ← phase_start/end + stage · gates ← gate_start/result",
 		"defects ← findings + confirmation + failing gates · verdicts ← verdict",
+		"verifications ← confirmation events (per-ID status + derived verdict)",
 		"stream ← every event, handoff separators are frame decoration only",
 		"",
 		"if the log says it, it is here; if it is not in the log, it does not exist.",

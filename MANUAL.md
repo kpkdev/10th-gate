@@ -810,6 +810,7 @@ tab        cycle focus
 j / k      move or scroll
 enter      plan or defect detail
 d          focus defects
+v          focus verifications (confirmation passes, per finding ID)
 G          graph
 ?          help
 i          steer the active role

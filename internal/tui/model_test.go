@@ -352,3 +352,32 @@ func TestCompactStreamKeepsHighSignalEvents(t *testing.T) {
 		t.Fatalf("metrics row: %q", got)
 	}
 }
+
+func TestVerificationsPanel(t *testing.T) {
+	events := []state.Event{
+		{Seq: 1, Type: state.PhaseStart, Phase: 1},
+		{Seq: 2, Type: state.Confirmation, Phase: 1, Data: []byte(`{"pass":{"confirmations":[{"finding_id":"F1","status":"resolved"},{"finding_id":"F2","status":"unresolved"}],"new_findings":[{"id":"F3"}]},"verdict":"FAILED","expected":["F1","F2"]}`)},
+		{Seq: 3, Type: state.Confirmation, Phase: 1, Data: []byte(`{"pass":{"confirmations":[{"finding_id":"F1","status":"resolved"},{"finding_id":"F2","status":"resolved"},{"finding_id":"F3","status":"resolved"}],"new_findings":[]},"verdict":"PASSED","expected":["F1","F2","F3"]}`)},
+	}
+	m := &Model{cfg: &config.Config{Pipeline: config.Pipeline{MaxGateAttempts: 2}}}
+	m.rebuild(events)
+	if len(m.verifications) != 2 {
+		t.Fatalf("verifications = %+v", m.verifications)
+	}
+	v := m.verifications[0]
+	if v.Verdict != "FAILED" || v.New != 1 || len(v.Lines) != 2 || v.Lines[1] != "F2 unresolved" {
+		t.Fatalf("row: %+v", v)
+	}
+	body := m.verificationsBody(60, 10)
+	if !strings.Contains(body, "pass 1") || !strings.Contains(body, "F2") || !strings.Contains(body, "unresolved") || !strings.Contains(body, "+1 new") {
+		t.Fatalf("body:\n%s", body)
+	}
+	if m.verifLineCount() != (1+2)+(1+3) {
+		t.Fatalf("line count = %d", m.verifLineCount())
+	}
+	// Focus cycling includes the new pane.
+	m.focus = focusDefects
+	if got := m.nextFocus(); got != focusVerifications {
+		t.Fatalf("nextFocus after defects = %v", got)
+	}
+}
