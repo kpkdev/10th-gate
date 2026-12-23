@@ -377,6 +377,9 @@ func (p *Pipeline) resolveDetectionTemp(ctx context.Context, phase, passIndex in
 	if override == nil && grace > 0 {
 		deadline := time.Now().Add(time.Duration(grace) * time.Second)
 		for time.Now().Before(deadline) {
+			if err := p.checkpoint(ctx); err != nil {
+				return 0, 0, err // pause is honored during the grace window
+			}
 			select {
 			case <-ctx.Done():
 				return 0, 0, ctx.Err()
@@ -415,8 +418,9 @@ func (p *Pipeline) resolveDetectionTemp(ctx context.Context, phase, passIndex in
 	return temp, seed, nil
 }
 
-// readTurnControl consumes the live sidecar. The file is deleted after a
-// successful read: an override applies to exactly one detection pass.
+// readTurnControl consumes the live sidecar. The file is deleted after any
+// read — valid or not: an override applies to exactly one detection pass and
+// must not linger and re-apply to later passes.
 func (p *Pipeline) readTurnControl() (*float64, error) {
 	path := filepath.Join(p.sprintDir, "turn_control.json")
 	blob, err := os.ReadFile(path)
@@ -426,6 +430,7 @@ func (p *Pipeline) readTurnControl() (*float64, error) {
 		}
 		return nil, err
 	}
+	_ = os.Remove(path)
 	var data struct {
 		DetectionTemp *float64 `json:"detection_temp"`
 	}
@@ -436,9 +441,6 @@ func (p *Pipeline) readTurnControl() (*float64, error) {
 	}
 	if data.DetectionTemp == nil || *data.DetectionTemp < 0 || *data.DetectionTemp > 2 {
 		return nil, nil
-	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return nil, err
 	}
 	return data.DetectionTemp, nil
 }

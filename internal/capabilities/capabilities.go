@@ -124,20 +124,36 @@ func Probe(ctx context.Context, role, endpoint, apiKey, model string) Entry {
 	e.ToolsOK = toolErr == nil && toolResp != nil && len(toolResp.ToolCalls) > 0
 	for _, mode := range []string{"json_schema", "json_object", "guided_json", "line"} {
 		if mode == "line" {
-			e.SchemaModes = append(e.SchemaModes, mode)
+			e.SchemaModes = append(e.SchemaModes, mode) // transport always exists
 			continue
 		}
-		_, err := client.Stream(ctx, llm.Request{
+		resp, err := client.Stream(ctx, llm.Request{
 			Model: model, Temperature: 0, MaxTokens: 256,
 			Schema:     []byte(`{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}`),
 			SchemaName: "doctor", SchemaMode: mode,
 			Messages: []llm.Message{{Role: "user", Content: `Return JSON {"ok":true}.`}},
 		})
-		if err == nil {
+		// A backend that accepts but ignores response_format returns prose
+		// with err == nil; only record the mode when the answer actually
+		// conforms to the schema, otherwise the cache holds false evidence.
+		if err == nil && schemaProbeOK(resp) {
 			e.SchemaModes = append(e.SchemaModes, mode)
 		}
 	}
 	return e
+}
+
+func schemaProbeOK(resp *llm.Response) bool {
+	if resp == nil {
+		return false
+	}
+	var parsed struct {
+		OK bool `json:"ok"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(resp.Text)), &parsed); err != nil {
+		return false
+	}
+	return parsed.OK
 }
 
 func fetchModels(ctx context.Context, endpoint, apiKey string) ([]string, error) {

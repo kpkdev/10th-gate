@@ -1562,3 +1562,44 @@ func TestScopeCheckIgnoresRefusedWrites(t *testing.T) {
 		}
 	}
 }
+
+// A crash between enter(REVIEWING -> NEXT_PHASE) and phase_end must resume
+// into the NextPhase case and close the phase, not die on "unknown stage".
+func TestResumeAtNextPhaseClosesPhase(t *testing.T) {
+	requireTrue(t)
+	root := t.TempDir()
+	writePhase(t, root)
+	cfg := testConfig(root)
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "tgate-output", "sprint_1")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lines := []string{
+		`{"seq":1,"ts":"2026-01-01T00:00:00Z","type":"sprint_start","data":{"sprint":1}}`,
+		`{"seq":2,"ts":"2026-01-01T00:00:01Z","type":"phase_start","phase":1,"data":{"file":"sprint_1_phase_1.md"}}`,
+		`{"seq":3,"ts":"2026-01-01T00:00:02Z","type":"stage","phase":1,"data":{"from":"PLANNING","to":"EXECUTING","kind":"initial"}}`,
+		`{"seq":4,"ts":"2026-01-01T00:00:03Z","type":"stage","phase":1,"data":{"from":"EXECUTING","to":"GATE_SOFT","kind":"initial"}}`,
+		`{"seq":5,"ts":"2026-01-01T00:00:04Z","type":"gate_result","phase":1,"data":{"name":"compile","exit_code":0,"passed":true}}`,
+		`{"seq":6,"ts":"2026-01-01T00:00:05Z","type":"gate_result","phase":1,"data":{"name":"test","exit_code":0,"passed":true}}`,
+		`{"seq":7,"ts":"2026-01-01T00:00:06Z","type":"stage","phase":1,"data":{"from":"GATE_SOFT","to":"REVIEWING","kind":"initial"}}`,
+		`{"seq":8,"ts":"2026-01-01T00:00:07Z","type":"verdict","phase":1,"data":{"result":"PASSED","stage":"review"}}`,
+		`{"seq":9,"ts":"2026-01-01T00:00:08Z","type":"stage","phase":1,"data":{"from":"REVIEWING","to":"NEXT_PHASE","kind":"passed"}}`,
+	}
+	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := NewWithChat(cfg, &fakePipeline{}, Options{Sprint: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Run(context.Background()); err != nil {
+		t.Fatalf("resume at NEXT_PHASE failed: %v", err)
+	}
+	events := readEvents(t, root)
+	if !hasEvent(events, state.PhaseEnd) || !hasEvent(events, state.SprintEnd) {
+		t.Fatal("phase_end/sprint_end not appended after NEXT_PHASE resume")
+	}
+}

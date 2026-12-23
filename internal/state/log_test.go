@@ -125,7 +125,9 @@ func TestDeriveDecisionRetryResetsBudget(t *testing.T) {
 		{Type: Decision, Phase: 1, Data: []byte(`{"decision":"retry"}`)},
 	}
 	d := Derive(events)
-	if d.Attempts != 0 || d.Stage != "PLANNING" {
+	// Aligned with pipeline.applyDecision: retry after exhaustion resumes
+	// the fix loop, it does not restart at PLANNING.
+	if d.Attempts != 0 || d.Stage != "FIX_B" || d.StageKind != "retry" {
 		t.Fatalf("retry: %+v", d)
 	}
 	events = append(events, Event{Type: PhaseEnd, Phase: 1}, Event{Type: PhaseStart, Phase: 2},

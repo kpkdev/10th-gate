@@ -475,6 +475,11 @@ func (p *Pipeline) runPhase(ctx context.Context, ph planning.PhasePlan, d *state
 			kind = "fix"
 			stage = Executing
 
+		case NextPhase:
+			// Resume seam: a crash between enter(->NEXT_PHASE) and phase_end
+			// lands here on replay; the verdict is already in the log.
+			return p.endPhase(ph, true, attempts, d.LastVerdict)
+
 		case GateExhausted:
 			if err := p.logMetrics(ph.Phase, false, attempts, "FAILED"); err != nil {
 				return err

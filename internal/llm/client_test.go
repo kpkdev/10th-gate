@@ -289,3 +289,57 @@ func TestRoleRouterPrefersRoleThenModel(t *testing.T) {
 		t.Fatalf("default routing: %+v seen=%s", resp, seen)
 	}
 }
+
+// A spec-compliant server may split one event across several data: lines;
+// the client must reassemble them (joined with \n) before parsing.
+func TestStreamMultiLineDataEvent(t *testing.T) {
+	// One JSON event split across two data: lines (between tokens).
+	line1 := `{"choices":[{"delta":{"content":"{\"ok\":true}"},`
+	line2 := `"finish_reason":"stop"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: %s\n", line1)
+		fmt.Fprintf(w, "data: %s\n", line2)
+		fmt.Fprint(w, "\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+	resp, err := c.Stream(context.Background(), Request{Model: "m", Messages: []Message{{Role: "user", Content: "hi"}}})
+	if err != nil {
+		t.Fatalf("multi-line data event failed: %v", err)
+	}
+	if resp.Text != `{"ok":true}` {
+		t.Fatalf("text = %q", resp.Text)
+	}
+}
+
+// A compatibility retry that drops the seed must report it, so the logged
+// review reflects what was actually sent.
+func TestStreamDroppedSeedIsReported(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if _, hasSeed := body["seed"]; hasSeed {
+			http.Error(w, "seed not supported", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+	resp, err := c.Stream(context.Background(), Request{Model: "m", Seed: 42, Messages: []Message{{Role: "user", Content: "hi"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.DroppedOptions) != 1 || resp.DroppedOptions[0] != "seed" {
+		t.Fatalf("dropped = %v, want [seed]", resp.DroppedOptions)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d", calls)
+	}
+}

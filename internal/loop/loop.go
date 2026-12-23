@@ -148,6 +148,11 @@ func (l *Loop) Run(ctx context.Context, system, user string) (*Result, error) {
 			"partial":       resp.Partial,
 			"turn":          turn,
 		}
+		if len(resp.DroppedOptions) > 0 {
+			// A compat retry removed these request options; the logged seed/
+			// temp in llm_start are what was requested, this is what was sent.
+			endData["dropped_options"] = resp.DroppedOptions
+		}
 		if err != nil {
 			endData["error"] = err.Error()
 		}
@@ -196,6 +201,7 @@ func (l *Loop) Run(ctx context.Context, system, user string) (*Result, error) {
 		if sig == lastSig {
 			repeats++
 			if repeats >= 2 {
+				_ = l.endTurn(turn, resp.FinishReason, map[string]any{"loop_detected": true})
 				return res, fmt.Errorf("%w: %s repeated the same %d tool call(s) three turns in a row",
 					ErrLoop, l.Role, len(resp.ToolCalls))
 			}
@@ -204,6 +210,7 @@ func (l *Loop) Run(ctx context.Context, system, user string) (*Result, error) {
 		}
 		for _, call := range resp.ToolCalls {
 			if err := l.checkpoint(ctx); err != nil {
+				_ = l.endTurn(turn, resp.FinishReason, map[string]any{"paused": true})
 				return res, err
 			}
 			args, parseErr := parseArgs(call.Function.Arguments)
@@ -259,6 +266,17 @@ func (l *Loop) Run(ctx context.Context, system, user string) (*Result, error) {
 		}
 	}
 	return res, fmt.Errorf("loop: %s exceeded the %d-turn limit", l.Role, maxTurns)
+}
+
+// endTurn closes the audit trail for a turn that is exiting mid-iteration
+// (loop detection, pause). Every turn_start has exactly one turn_end.
+func (l *Loop) endTurn(turn int, finish string, extra map[string]any) error {
+	data := map[string]any{"turn": turn, "finish_reason": finish}
+	for k, v := range extra {
+		data[k] = v
+	}
+	_, err := l.Log.Append(state.TurnEnd, l.Phase, l.Role, data)
+	return err
 }
 
 func (l *Loop) checkpoint(ctx context.Context) error {

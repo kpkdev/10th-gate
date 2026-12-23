@@ -92,12 +92,16 @@ type Request struct {
 
 // Response is the accumulated result of one call. Partial is true when an
 // abort cut generation short; Text and already-emitted tool calls are kept.
+// DroppedOptions names request options a compatibility retry had to remove
+// (seed, thinking, stream_options): the caller logs them, so a review is
+// never logged with a seed that was not actually sent.
 type Response struct {
-	Text         string
-	ToolCalls    []ToolCall
-	FinishReason string
-	Usage        Usage
-	Partial      bool
+	Text           string
+	ToolCalls      []ToolCall
+	FinishReason   string
+	Usage          Usage
+	Partial        bool
+	DroppedOptions []string
 }
 
 // Streamer is the seam the loop and pipeline depend on. *Client is the real
@@ -116,16 +120,24 @@ type RoleRouter struct {
 }
 
 func (r *RoleRouter) Stream(ctx context.Context, req Request) (*Response, error) {
-	return r.pick(req).Stream(ctx, req)
+	c := r.pick(req)
+	if c == nil {
+		return nil, fmt.Errorf("llm: no transport configured for role %q model %q", req.Role, req.Model)
+	}
+	return c.Stream(ctx, req)
 }
 
 func (r *RoleRouter) Complete(ctx context.Context, req Request) (*Response, error) {
-	if c, ok := r.pick(req).(interface {
+	c := r.pick(req)
+	if c == nil {
+		return nil, fmt.Errorf("llm: no transport configured for role %q model %q", req.Role, req.Model)
+	}
+	if cc, ok := c.(interface {
 		Complete(context.Context, Request) (*Response, error)
 	}); ok {
-		return c.Complete(ctx, req)
+		return cc.Complete(ctx, req)
 	}
-	return r.pick(req).Stream(ctx, req)
+	return c.Stream(ctx, req)
 }
 
 func (r *RoleRouter) pick(req Request) Streamer {
@@ -141,8 +153,14 @@ func (r *RoleRouter) pick(req Request) Streamer {
 	if r.Default != nil {
 		return r.Default
 	}
-	for _, c := range r.Clients {
-		if c != nil {
+	// Deterministic fallback: sorted keys, first non-nil client.
+	keys := make([]string, 0, len(r.Clients))
+	for k := range r.Clients {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if c := r.Clients[k]; c != nil {
 			return c
 		}
 	}
@@ -173,6 +191,8 @@ func NewWithKey(endpoint, apiKey string) *Client {
 // context returns (partial response, ErrAborted), never a silent truncation.
 func (c *Client) Stream(ctx context.Context, req Request) (*Response, error) {
 	var httpResp *http.Response
+	var dropped []string
+	var lastErr error
 	for compat := 0; compat < 3; compat++ {
 		body, err := requestBody(req, true)
 		if err != nil {
@@ -182,6 +202,7 @@ func (c *Client) Stream(ctx context.Context, req Request) (*Response, error) {
 		if err == nil {
 			break
 		}
+		lastErr = err
 		msg := strings.ToLower(err.Error())
 		switch {
 		case strings.Contains(msg, "chat_template_kwargs") || strings.Contains(msg, "enable_thinking"):
@@ -189,53 +210,51 @@ func (c *Client) Stream(ctx context.Context, req Request) (*Response, error) {
 				return nil, err
 			}
 			req.Thinking = nil
+			dropped = append(dropped, "thinking")
 		case strings.Contains(msg, "stream_options"):
 			if req.NoStreamOptions {
 				return nil, err
 			}
 			req.NoStreamOptions = true
+			dropped = append(dropped, "stream_options")
 		case strings.Contains(msg, "seed"):
 			if req.Seed == 0 {
 				return nil, err
 			}
 			req.Seed = 0
+			dropped = append(dropped, "seed")
 		default:
 			return nil, err
 		}
 	}
 	if httpResp == nil {
-		return nil, fmt.Errorf("llm: endpoint compatibility retries exhausted")
+		return nil, fmt.Errorf("llm: endpoint compatibility retries exhausted (last: %v)", lastErr)
 	}
 	defer httpResp.Body.Close()
 
-	resp := &Response{}
+	resp := &Response{DroppedOptions: dropped}
 	acc := map[int]*toolAcc{}
 	finish := ""
 	done := false
-	sc := bufio.NewScanner(httpResp.Body)
-	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-	for sc.Scan() {
-		line := sc.Text()
-		if !strings.HasPrefix(line, "data:") {
-			continue // comments, event: lines, blank keep-alives
-		}
-		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+
+	// handle consumes one complete SSE event payload.
+	handle := func(payload string) error {
 		if payload == "[DONE]" {
 			done = true
-			break
+			return nil
 		}
 		if payload == "" {
-			continue
+			return nil
 		}
 		var chunk streamChunk
 		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
-			return resp, fmt.Errorf("llm: malformed SSE chunk: %w", err)
+			return fmt.Errorf("llm: malformed SSE chunk: %w", err)
 		}
 		if chunk.Usage != nil {
 			resp.Usage = *chunk.Usage
 		}
 		if chunk.Error != nil {
-			return resp, fmt.Errorf("llm: endpoint stream error: %s", chunk.Error.Message)
+			return fmt.Errorf("llm: endpoint stream error: %s", chunk.Error.Message)
 		}
 		for _, choice := range chunk.Choices {
 			resp.Text += choice.Delta.Content
@@ -249,6 +268,40 @@ func (c *Client) Stream(ctx context.Context, req Request) (*Response, error) {
 				finish = choice.FinishReason
 			}
 		}
+		return nil
+	}
+
+	// Per the SSE spec one event may span several data: lines (joined with
+	// \n); a blank line dispatches the accumulated event.
+	sc := bufio.NewScanner(httpResp.Body)
+	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	var data strings.Builder
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.HasPrefix(line, "data:") {
+			if data.Len() > 0 {
+				data.WriteByte('\n')
+			}
+			data.WriteString(strings.TrimPrefix(line, "data:"))
+			continue
+		}
+		if data.Len() > 0 {
+			payload := strings.TrimSpace(data.String())
+			data.Reset()
+			if err := handle(payload); err != nil {
+				return resp, err
+			}
+			if done {
+				break
+			}
+		}
+		// comments, event: lines, blank keep-alives: ignored
+	}
+	if !done && data.Len() > 0 {
+		// Stream ended without a dispatching blank line; process the tail.
+		if err := handle(strings.TrimSpace(data.String())); err != nil {
+			return resp, err
+		}
 	}
 
 	if err := sc.Err(); err != nil {
@@ -260,7 +313,7 @@ func (c *Client) Stream(ctx context.Context, req Request) (*Response, error) {
 		}
 		return resp, fmt.Errorf("llm: reading stream: %w", err)
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && !done {
 		resp.Partial = true
 		resp.FinishReason = finish
 		resp.ToolCalls = finalize(acc)

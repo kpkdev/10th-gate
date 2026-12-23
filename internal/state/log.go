@@ -223,14 +223,16 @@ func Derive(events []Event) DerivedState {
 				Decision string `json:"decision"`
 			}
 			if json.Unmarshal(ev.Data, &dec) == nil {
+				// Keep in lockstep with pipeline.applyDecision: retry after
+				// exhaustion resumes the fix loop (FIX_B), not a fresh review.
 				if dec.Decision == "accept" {
 					d.Attempts = 0
 					d.Stage = "PLANNING"
 					d.StageKind = ""
 				} else if dec.Decision == "retry" && d.Stage == "GATE_EXHAUSTED" {
 					d.Attempts = 0
-					d.Stage = "PLANNING"
-					d.StageKind = ""
+					d.Stage = "FIX_B"
+					d.StageKind = "retry"
 				}
 			}
 		}
